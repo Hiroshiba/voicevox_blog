@@ -3,9 +3,6 @@ name: Record landing movie
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 env:
   VOICEVOX_ENGINE_VERSION: "0.26.2"
 
@@ -15,8 +12,7 @@ defaults:
 
 jobs:
   record:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
     steps:
       - name: Validate recording ref
         env:
@@ -31,16 +27,15 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           ref: ${{ github.sha }}
-          persist-credentials: false
 
       - name: Setup environment
         uses: ./.github/actions/setup-environment
 
       - name: Setup recording dependencies
         run: |
-          # NOTE: Playwright の apt-get update で更新した一覧を使って追加パッケージをインストールする。
-          pnpm exec playwright install-deps chromium
+          sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-noto-cjk
+          pnpm exec playwright install-deps chromium
           pnpm run recordLandingMovie install-browser
 
       - name: Start VOICEVOX ENGINE
@@ -86,10 +81,8 @@ jobs:
 
       - name: Show engine and editor logs
         if: always() && steps.start-engine.outputs.container-id != ''
-        env:
-          ENGINE_CONTAINER_ID: ${{ steps.start-engine.outputs.container-id }}
         run: |
-          docker logs "$ENGINE_CONTAINER_ID"
+          docker logs "${{ steps.start-engine.outputs.container-id }}"
           if [[ -f "$RUNNER_TEMP/landing-editor.log" ]]; then
             cat "$RUNNER_TEMP/landing-editor.log"
           fi
