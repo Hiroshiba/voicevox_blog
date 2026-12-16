@@ -219,9 +219,8 @@ pnpm run test:e2e --ui # 開発時は UI モードが便利
 ##### Github Actions で更新する場合
 
 1. フォークしたリポジトリの設定で GitHub Actions を有効にします。
-2. リポジトリの設定の Actions > General > Workflow permissions で Read and write permissions を選択します。
-3. GitHub の Actions タブから「Test」ワークフローを選択し、「Run workflow」をクリックします。
-4. 更新したいブランチを選択し、「スナップショットを更新する」にチェックを入れて実行します。
+2. GitHub の Actions タブから「Test」ワークフローを選択し、「Run workflow」をクリックします。
+3. 更新したいブランチを選択し、「スナップショットを更新する」にチェックを入れて実行します。
 
    gh コマンドでも実行できます。
 
@@ -229,8 +228,8 @@ pnpm run test:e2e --ui # 開発時は UI モードが便利
    gh workflow run test.yml -R (ユーザー名)/voicevox_blog --ref (ブランチ名) -f update_snapshots=true
    ```
 
-5. Github Workflow が完了すると、更新されたスクリーンショットがコミットされます。
-6. プルした後、空コミットをプッシュしてテストを再実行します。
+4. Github Workflow が完了すると、更新されたスクリーンショットがコミットされます。
+5. プルした後、空コミットをプッシュしてテストを再実行します。
 
    ```bash
    git commit --allow-empty -m "（テストを再実行）"
