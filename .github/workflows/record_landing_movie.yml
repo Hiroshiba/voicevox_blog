@@ -1,0 +1,138 @@
+name: Record landing movie
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  VOICEVOX_ENGINE_VERSION: "0.26.2"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Validate recording ref
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" != "branch" || "$GITHUB_REF_NAME" == "$DEFAULT_BRANCH" ]]; then
+            echo "::error::録画は作業ブランチを選んで実行してください。"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-environment
+
+      - name: Setup recording dependencies
+        run: |
+          # NOTE: Playwright の apt-get update で更新した一覧を使って追加パッケージをインストールする。
+          pnpm exec playwright install-deps chromium
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
+          pnpm run recordLandingMovie install-browser
+
+      - name: Start VOICEVOX ENGINE
+        id: start-engine
+        run: |
+          container_id=$(docker run --detach --publish 127.0.0.1:50021:50021 \
+            "voicevox/voicevox_engine:cpu-$VOICEVOX_ENGINE_VERSION")
+          echo "container-id=$container_id" >> "$GITHUB_OUTPUT"
+
+          # NOTE: Docker がポートを開いてもエンジンの起動中は接続が切れるため、応答が返るまで再試行する。
+          url="http://127.0.0.1:50021/version"
+          for _ in {1..10}; do
+            if status=$(curl -s -o /dev/null -w '%{http_code}' "$url") && [[ "$status" == 200 ]]; then
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "::error::VOICEVOX ENGINE の起動を確認できませんでした。"
+          exit 1
+
+      - name: Start VOICEVOX editor
+        run: |
+          pnpm run recordLandingMovie serve > "$RUNNER_TEMP/landing-editor.log" 2>&1 &
+          editor_pid=$!
+
+          for _ in {1..90}; do
+            if ! kill -0 "$editor_pid" 2>/dev/null; then
+              wait "$editor_pid"
+              break
+            fi
+            if curl -fs -o /dev/null --max-time 3 http://127.0.0.1:5173/; then
+              exit 0
+            fi
+            sleep 3
+          done
+
+          echo "::error::VOICEVOX エディターの起動を確認できませんでした。"
+          exit 1
+
+      - name: Record landing movie
+        run: pnpm run recordLandingMovie record --output-dir "$RUNNER_TEMP/landing-movie"
+
+      - name: Show engine and editor logs
+        if: always() && steps.start-engine.outputs.container-id != ''
+        env:
+          ENGINE_CONTAINER_ID: ${{ steps.start-engine.outputs.container-id }}
+        run: |
+          docker logs "$ENGINE_CONTAINER_ID"
+          if [[ -f "$RUNNER_TEMP/landing-editor.log" ]]; then
+            cat "$RUNNER_TEMP/landing-editor.log"
+          fi
+
+      - name: Upload landing movie and thumbnail
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: landing-movie
+          path: |
+            ${{ runner.temp }}/landing-movie/landing.mp4
+            ${{ runner.temp }}/landing-movie/landing-movie-thumb.png
+          if-no-files-found: error
+          overwrite: true
+
+  commit:
+    needs: record
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Download landing movie and thumbnail
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: landing-movie
+          path: ${{ runner.temp }}/landing-movie
+
+      - name: Commit and push landing movie
+        run: |
+          cp "$RUNNER_TEMP/landing-movie/landing.mp4" src/pages/talk/
+          cp "$RUNNER_TEMP/landing-movie/landing-movie-thumb.png" src/pages/talk/
+          git add src/pages/talk/landing.mp4 src/pages/talk/landing-movie-thumb.png
+
+          if git diff --cached --quiet; then
+            echo "動画とサムネイルに差分がありません。"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -m "（トップページの紹介動画を更新）"
+          git push origin "HEAD:$GITHUB_REF"

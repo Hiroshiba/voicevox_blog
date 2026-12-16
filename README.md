@@ -130,6 +130,20 @@ pnpm start
 pnpm run generateThumb
 ```
 
+## トップページの紹介動画を更新する
+
+GitHub Actions で紹介動画とサムネイルを更新できます。
+「Run workflow」を使うには、実行先の既定ブランチに録画用のワークフローが必要です。
+
+1. フォークしたリポジトリで実行する場合は、GitHub Actions を有効にします。
+2. 既定ブランチとは別の作業ブランチを GitHub に push します。
+3. GitHub の Actions タブから「Record landing movie」ワークフローを選択し、「Run workflow」をクリックします。
+4. 信頼できる作業ブランチを選択して実行します。
+5. 動画やサムネイルに変更があれば、選択したブランチに自動で push されます。
+6. 更新された動画とサムネイルを確認し、プルリクエストを作成します。
+
+詳しくは[録画ツールの README](src/tools/recordLandingMovie/README.md) を参照してください。
+
 ## キャラクター追加方法
 
 1. `src/constants/characterEntry.ts`にキー追加
