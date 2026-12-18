@@ -2,6 +2,11 @@ name: Record landing movie
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - verify-record-landing-movie-8dc04e94
+    paths:
+      - .github/workflows/record_landing_movie.yml
 
 defaults:
   run:
