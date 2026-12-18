@@ -5,8 +5,8 @@
 
 ## ローカルで録画する
 
-Linux または WSL で `curl`、`tar`、`ffmpeg`、`ffprobe`、日本語フォントを用意します。
-VOICEVOX ENGINE を `127.0.0.1:50021` で起動しておきます。WSL では Windows 側で起動したエンジンも使えます。
+録画ツールは Linux x64 専用です。WSL 上の Linux でも実行できます。
+`curl`、`tar`、`7z`、`ffmpeg`、`ffprobe` を用意し、`127.0.0.1` のポート `50021` と `5173` を空けておきます。
 
 以下のコマンドをリポジトリのルートで実行します。
 
@@ -19,16 +19,11 @@ pnpm install
 # 録画用の Chromium をインストール
 pnpm run recordLandingMovie install-browser
 
-# VOICEVOX のブラウザー版エディターを起動
-pnpm run recordLandingMovie serve
-```
-
-エディターが `http://127.0.0.1:5173` で起動したら、`serve` を実行したまま別の端末で録画します。
-
-```bash
+# 紹介動画を録画
 pnpm run recordLandingMovie record
 ```
 
+`record` は VOICEVOX ENGINE とブラウザー版エディターを自動で準備し、録画中だけ起動します。
 `src/pages/talk/` の動画 `landing.mp4` とサムネイル `landing-movie-thumb.png` が更新されます。
 
 コマンドやオプションは `pnpm run recordLandingMovie --help` で確認できます。
