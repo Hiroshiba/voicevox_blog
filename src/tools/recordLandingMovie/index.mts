@@ -71,7 +71,7 @@ async function record(output: string): Promise<void> {
   const poster = "landing-movie-thumb.png";
   const maxAttempts = 3;
   try {
-    await withRecordingServers(work, async (signal) => {
+    const take = await withRecordingServers(work, async (signal) => {
       for (let attempt = 1; ; attempt++) {
         const take = join(work, `take-${attempt}`);
         mkdirSync(take);
@@ -93,11 +93,10 @@ async function record(output: string): Promise<void> {
           continue;
         }
 
-        signal.throwIfAborted();
-        publishMovie(take, output, [movie, poster]);
-        return;
+        return take;
       }
     });
+    publishMovie(take, output, [movie, poster]);
   } catch (error) {
     console.error(`録画作業用ファイルを ${work} に残しました`);
     throw error;

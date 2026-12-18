@@ -9,7 +9,7 @@ defaults:
 
 jobs:
   record:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # NOTE: Playwright 1.59.1 は Ubuntu 26.04 で Chromium を取得できない。
     steps:
       - name: Validate recording ref
         env:

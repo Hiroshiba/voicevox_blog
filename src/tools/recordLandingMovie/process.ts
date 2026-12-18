@@ -26,12 +26,12 @@ export async function runCommand(
 }
 
 /** サーバーの HTTP 応答を待ち、処理が終わるまで稼働を監視する。 */
-export async function withServerProcess(
+export async function withServerProcess<T>(
   command: Command,
   url: string,
   controller: AbortController,
-  run: () => Promise<void>,
-): Promise<void> {
+  run: () => Promise<T>,
+): Promise<T> {
   const { signal } = controller;
   signal.throwIfAborted();
   const { port, hostname } = new URL(url);
@@ -40,7 +40,7 @@ export async function withServerProcess(
   await listener[Symbol.asyncDispose]();
 
   console.log(`${url} でサーバーを起動します`);
-  await withProcess(command, signal, async (exited) => {
+  return withProcess(command, signal, async (exited) => {
     let running = true;
     const abort = (error: unknown): void => {
       if (running) {
@@ -52,18 +52,18 @@ export async function withServerProcess(
     try {
       await waitForResponse(url, signal);
       signal.throwIfAborted();
-      await run();
+      return await run();
     } finally {
       running = false;
     }
   });
 }
 
-async function withProcess(
+async function withProcess<T>(
   { program, args, cwd, env }: Command,
   signal: AbortSignal,
-  run: (exited: Promise<ExitStatus>) => Promise<void>,
-): Promise<void> {
+  run: (exited: Promise<ExitStatus>) => Promise<T>,
+): Promise<T> {
   signal.throwIfAborted();
   const child = spawn(program, args, {
     cwd,
@@ -96,7 +96,7 @@ async function withProcess(
   // Playwright が SIGINT で process.exit を呼ぶと finally を通らない。
   process.on("exit", kill);
   try {
-    await run(exited);
+    return await run(exited);
   } finally {
     signal.removeEventListener("abort", kill);
     const killTimer = setTimeout(kill, 3000).unref();

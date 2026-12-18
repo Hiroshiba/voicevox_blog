@@ -19,11 +19,11 @@ export const engineUrl = "http://127.0.0.1:50021";
 const editorEnv = { ...process.env, PNPM_CONFIG_PM_ON_FAIL: "download" };
 const engineTarget = "linux-cpu-x64";
 
-/** 公式の指定版のエンジンとブラウザー版エディターを録画中だけ起動する。 */
+/** 公式の指定版のエンジンとブラウザー版エディターを録画中だけ起動し、停止後に録画結果の一時ディレクトリを返す。 */
 export async function withRecordingServers(
   work: string,
-  record: (signal: AbortSignal) => Promise<void>,
-): Promise<void> {
+  record: (signal: AbortSignal) => Promise<string>,
+): Promise<string> {
   const controller = new AbortController();
   const { signal } = controller;
   const interrupt = (name: NodeJS.Signals): void =>
@@ -40,7 +40,7 @@ export async function withRecordingServers(
     );
     const engineDir = join(engine, engineTarget);
 
-    await withServerProcess(
+    const take = await withServerProcess(
       {
         program: join(engineDir, "run"),
         args: ["--host=127.0.0.1", "--port=50021", "--no-use_gpu"],
@@ -71,6 +71,7 @@ export async function withRecordingServers(
         ),
     );
     signal.throwIfAborted();
+    return take;
   } finally {
     process.off("SIGINT", interrupt);
     process.off("SIGTERM", interrupt);
