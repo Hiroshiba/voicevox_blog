@@ -17,7 +17,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import z from "zod";
 
@@ -61,13 +60,7 @@ if (showHelp) {
   --output-dir <ディレクトリ>
     record の保存先を指定。既定は ${defaultOutputDir}`);
 } else if (command === "install-browser") {
-  const cli = new URL(
-    "./cli.js",
-    import.meta.resolve("playwright/package.json"),
-  );
-  execFileSync(process.execPath, [fileURLToPath(cli), "install", "chromium"], {
-    stdio: "inherit",
-  });
+  execFileSync("playwright", ["install", "chromium"], { stdio: "inherit" });
 } else {
   await record(resolve(outputDir ?? defaultOutputDir));
 }
@@ -80,7 +73,6 @@ async function record(output: string): Promise<void> {
   try {
     await withRecordingServers(work, async (signal) => {
       for (let attempt = 1; ; attempt++) {
-        signal.throwIfAborted();
         const take = join(work, `take-${attempt}`);
         mkdirSync(take);
         console.log(`録画を開始します。${attempt} / ${maxAttempts} 回目`);

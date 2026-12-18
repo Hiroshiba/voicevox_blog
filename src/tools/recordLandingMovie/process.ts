@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 
-export type Command = {
+type Command = {
   program: string;
   args: string[];
   cwd: string;
@@ -34,11 +34,8 @@ export async function withServerProcess(
 ): Promise<void> {
   const { signal } = controller;
   signal.throwIfAborted();
-  const address = new URL(url);
-  const listener = createServer().listen(
-    Number(address.port),
-    address.hostname,
-  );
+  const { port, hostname } = new URL(url);
+  const listener = createServer().listen(Number(port), hostname);
   await once(listener, "listening");
   await listener[Symbol.asyncDispose]();
 
@@ -54,6 +51,7 @@ export async function withServerProcess(
 
     try {
       await waitForResponse(url, signal);
+      signal.throwIfAborted();
       await run();
     } finally {
       running = false;
@@ -94,24 +92,19 @@ async function withProcess(
   };
 
   const kill = (): void => signalGroup("SIGKILL");
-  let killTimer: NodeJS.Timeout | undefined;
-  const stop = (): void => {
-    if (killTimer == null) {
-      signalGroup("SIGTERM");
-      killTimer = setTimeout(kill, 3000).unref();
-    }
-  };
-  signal.addEventListener("abort", stop, { once: true });
+  signal.addEventListener("abort", kill, { once: true });
+  // Playwright が SIGINT で process.exit を呼ぶと finally を通らない。
   process.on("exit", kill);
   try {
     await run(exited);
   } finally {
+    signal.removeEventListener("abort", kill);
+    const killTimer = setTimeout(kill, 3000).unref();
     try {
-      stop();
+      signalGroup("SIGTERM");
       await exited;
     } finally {
       clearTimeout(killTimer);
-      signal.removeEventListener("abort", stop);
       process.off("exit", kill);
       kill();
     }

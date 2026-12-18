@@ -1,13 +1,10 @@
 import { runCommand, withServerProcess } from "./process";
 import { APP_VERSION, ENGINE_VERSION } from "@/constants";
 import {
-  accessSync,
-  chmodSync,
-  constants,
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
+  mkdtempDisposableSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -42,18 +39,11 @@ export async function withRecordingServers(
       installEditor(dir, signal),
     );
     const engineDir = join(engine, engineTarget);
-    const executable = join(engineDir, "run");
-    accessSync(executable, constants.X_OK);
 
     await withServerProcess(
       {
-        program: executable,
-        args: [
-          "--host=127.0.0.1",
-          "--port=50021",
-          "--no-use_gpu",
-          "--cors_policy_mode=localapps",
-        ],
+        program: join(engineDir, "run"),
+        args: ["--host=127.0.0.1", "--port=50021", "--no-use_gpu"],
         cwd: engineDir,
         env: { ...process.env, XDG_DATA_HOME: work },
       },
@@ -108,14 +98,10 @@ async function prepareDependency(
   }
 
   mkdirSync(cache, { recursive: true });
-  const staging = mkdtempSync(join(cache, `${name}-${version}-`));
-  try {
-    console.log(`${name} ${version} を取得します`);
-    await install(staging);
-    renameSync(staging, directory);
-  } finally {
-    rmSync(staging, { recursive: true, force: true });
-  }
+  using staging = mkdtempDisposableSync(join(cache, `${name}-${version}-`));
+  console.log(`${name} ${version} を取得します`);
+  await install(staging.path);
+  renameSync(staging.path, directory);
   return directory;
 }
 
@@ -127,16 +113,14 @@ async function installEngine(
   const prefix = `voicevox_engine-${engineTarget}-${ENGINE_VERSION}.7z.`;
   const list = `${prefix}txt`;
   await download(directory, list, `${base}/${list}`, signal);
+  const partName = z
+    .string()
+    .refine(
+      (name) =>
+        name.startsWith(prefix) && /^\d{3,}$/.test(name.slice(prefix.length)),
+    );
   const parts = z
-    .array(
-      z
-        .string()
-        .refine(
-          (name) =>
-            name.startsWith(prefix) &&
-            /^\d{3,}$/.test(name.slice(prefix.length)),
-        ),
-    )
+    .array(partName)
     .nonempty()
     .parse(readFileSync(join(directory, list), "utf8").trim().split(/\r?\n/));
   for (const part of parts) {
@@ -147,7 +131,6 @@ async function installEngine(
     { program: "7z", args: ["x", parts[0]], cwd: directory },
     signal,
   );
-  chmodSync(join(directory, engineTarget, "run"), 0o755);
   for (const archive of [list, ...parts]) {
     rmSync(join(directory, archive));
   }
