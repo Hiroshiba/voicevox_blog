@@ -24,14 +24,15 @@ const audioQuery = z.object({
 });
 
 export type SpeechClip = { pcm: Buffer; begin: number; end: number };
-export const sampleRate = 48_000;
+export const speechSampleRate = 24_000;
+export const movieSampleRate = 48_000;
 const speechDelay = 0.08;
-const lead = Math.round(speechDelay * sampleRate);
+const lead = Math.round(speechDelay * speechSampleRate);
 const speechThreshold = 150;
 const bytesPerSample = 4;
 
 const pcmPacket = z.object({
-  rate: z.number().int().positive(),
+  rate: z.literal(speechSampleRate),
   data: z.instanceof(Uint8Array),
 });
 
@@ -64,34 +65,10 @@ export function phraseTimes(input: unknown): {
   return { offsets, downloadRo };
 }
 
-/** ブラウザーで再生した PCM を 48 kHz にそろえ、発声範囲を特定する。 */
+/** ブラウザーで再生した PCM の発声範囲を特定する。 */
 export function prepareSpeech(packet: unknown): SpeechClip {
-  const { rate, data } = pcmPacket.parse(packet);
-  let pcm = Buffer.from(data);
-  if (rate !== sampleRate) {
-    pcm = execFileSync(
-      "ffmpeg",
-      [
-        "-v",
-        "error",
-        "-f",
-        "s16le",
-        "-ar",
-        String(rate),
-        "-ac",
-        "2",
-        "-i",
-        "pipe:0",
-        "-ar",
-        String(sampleRate),
-        "-f",
-        "s16le",
-        "pipe:1",
-      ],
-      { input: pcm },
-    );
-  }
-
+  const { data } = pcmPacket.parse(packet);
+  const pcm = Buffer.from(data);
   return { pcm, ...speechBounds(pcm) };
 }
 
@@ -123,7 +100,7 @@ function speechBounds(pcm: Buffer): { begin: number; end: number } {
 }
 
 function speechOrigin(start: number, begin: number): number {
-  return Math.round(start * sampleRate) + lead - begin;
+  return Math.round(start * speechSampleRate) + lead - begin;
 }
 
 /** 映像の再生開始時刻から音声の配置を秒単位で求める。 */
@@ -133,9 +110,9 @@ export function speechTiming(
 ): { origin: number; duration: number; speechEnd: number } {
   const origin = speechOrigin(start, begin);
   return {
-    origin: origin / sampleRate,
-    duration: pcm.length / bytesPerSample / sampleRate,
-    speechEnd: (origin + end) / sampleRate,
+    origin: origin / speechSampleRate,
+    duration: pcm.length / bytesPerSample / speechSampleRate,
+    speechEnd: (origin + end) / speechSampleRate,
   };
 }
 
@@ -144,8 +121,10 @@ export function mixSpeech(
   clips: (SpeechClip & { start: number })[],
   duration: number,
 ): Buffer {
-  const tail = Math.round(0.12 * sampleRate);
-  const mix = Buffer.alloc(Math.round(duration * sampleRate) * bytesPerSample);
+  const tail = Math.round(0.12 * speechSampleRate);
+  const mix = Buffer.alloc(
+    Math.round(duration * speechSampleRate) * bytesPerSample,
+  );
   let lastEnd = 0;
 
   for (const { pcm, begin, end, start } of clips) {
@@ -180,7 +159,7 @@ export function verifyAudio(movie: string, starts: number[]): void {
       "-ac",
       "2",
       "-ar",
-      String(sampleRate),
+      String(movieSampleRate),
       "-f",
       "s16le",
       "pipe:1",
@@ -206,7 +185,7 @@ export function verifyAudio(movie: string, starts: number[]): void {
 
 function speechStarts(pcm: Buffer): number[] {
   const blocksPerSecond = 100;
-  const block = (sampleRate / blocksPerSecond) * bytesPerSample;
+  const block = (movieSampleRate / blocksPerSecond) * bytesPerSample;
   const starts: number[] = [];
   let span: { begin: number; last: number; count: number } | undefined;
 

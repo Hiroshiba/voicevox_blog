@@ -4,14 +4,7 @@ import { assertNonNullable } from "@/helper";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
-import {
-  type Locator,
-  type Page,
-  type Request,
-  type Response,
-  chromium,
-  errors,
-} from "playwright";
+import { type Locator, type Page, type Request, chromium } from "playwright";
 import { expect } from "playwright/test";
 import z from "zod";
 
@@ -29,11 +22,7 @@ const kobako = "ブイブイ・コバコ";
 const metan = "四国めたん";
 const cursorStart = { x: 360, y: 35 };
 const cursorArrival = 120;
-const synthesisPaths = new Set([
-  "/synthesis",
-  "/streaming_synthesis",
-  "/synthesis_morphing",
-]);
+const synthesisPaths = new Set(["/synthesis", "/streaming_synthesis"]);
 
 type Point = { x: number; y: number };
 type Box = Point & { width: number; height: number };
@@ -92,9 +81,8 @@ export async function captureDemo(directory: string): Promise<ScreenCapture> {
       `--force-device-scale-factor=${scale}`,
     ],
   });
-  let page: Page | undefined;
   try {
-    page = await browser.newPage({
+    const page = await browser.newPage({
       viewport,
       locale: "ja-JP",
       deviceScaleFactor: scale,
@@ -111,25 +99,11 @@ export async function captureDemo(directory: string): Promise<ScreenCapture> {
     );
 
     await installAudioHook(page);
-    await page.route("**/updateInfos.json", (route) =>
-      route.fulfill({ json: [] }),
-    );
     await page.goto(editorUrl, { waitUntil: "domcontentloaded" });
     await demo.prepare();
     const rehearsal = await demo.rehearse();
     await demo.prepareRecording();
     return await recordScreen(demo, page, directory, rehearsal);
-  } catch (error) {
-    if (page != null) {
-      const diagnostic = join(directory, "recording-error.png");
-      try {
-        await page.screenshot({ path: diagnostic, timeout: 5000 });
-        console.error(`停止時の画面を ${diagnostic} に保存しました`);
-      } catch (screenshotError) {
-        console.error("停止時の画面を保存できませんでした", screenshotError);
-      }
-    }
-    throw error;
   } finally {
     await browser.close();
   }
@@ -215,20 +189,14 @@ async function installCursor(page: Page): Promise<void> {
       '<path d="M2 2L3 29L10 22L16 34L21 31L15 19L26 18Z" fill="#16201d" stroke="white" stroke-width="2.3" stroke-linejoin="round"/>';
     document.body.append(cursor);
 
-    for (const type of [
+    window.addEventListener(
       "pointermove",
-      "pointerdown",
-      "pointerup",
-    ] satisfies (keyof WindowEventMap)[]) {
-      window.addEventListener(
-        type,
-        (event) => {
-          cursor.style.visibility = "visible";
-          cursor.style.transform = `translate(${event.clientX - 2}px,${event.clientY - 2}px)`;
-        },
-        true,
-      );
-    }
+      (event) => {
+        cursor.style.visibility = "visible";
+        cursor.style.transform = `translate(${event.clientX - 2}px,${event.clientY - 2}px)`;
+      },
+      true,
+    );
 
     window.addEventListener(
       "pointerdown",
@@ -277,19 +245,17 @@ class Demo {
 
   async prepare(): Promise<void> {
     await this.waitForEditor();
+    await this.row(1).click();
+    const speaker = this.speakerButton(1);
+    await speaker.click();
+    await this.speakerChoice(kobako).click();
+    await expect(speaker).toHaveAttribute("aria-label", new RegExp(kobako));
+
     for (const [index, line] of lines.slice(1).entries()) {
       await this.page.getByRole("button", { name: "テキストを追加" }).click();
       const row = this.row(index + 2);
       await row.fill(line);
       await row.press("Enter");
-    }
-
-    for (let number = 1; number <= lines.length; number++) {
-      await this.row(number).click();
-      const speaker = this.speakerButton(number);
-      await speaker.click();
-      await this.speakerChoice(kobako).click();
-      await expect(speaker).toHaveAttribute("aria-label", new RegExp(kobako));
     }
 
     await this.row(3).click();
@@ -343,6 +309,12 @@ class Demo {
       );
     }
     await this.row(1).click();
+
+    // 台本の準備でプロジェクトは編集済みになり、本番中はその状態が続く。
+    await this.page.locator(".window-title").evaluate((element) => {
+      element.textContent = "VOICEVOX";
+    });
+
     await installCursor(this.page);
     await this.resetCursor();
   }
@@ -416,163 +388,65 @@ class Demo {
   }
 
   private async warmSpeakerMenu(): Promise<void> {
-    const responses = new Map<string, Response>();
-    function rememberImage(response: Response): void {
-      const request = response.request();
-      if (
-        request.method() === "GET" &&
-        request.resourceType() === "image" &&
-        response.status() === 200
-      ) {
-        responses.set(response.url(), response);
+    await this.speakerButton(lines.length).press("Enter", {
+      timeout: 15_000,
+    });
+    const icons = this.speakerMenu.locator(".q-img");
+    await expect(icons.first()).toBeVisible();
+    await this.speakerMenu.evaluate((menu) => {
+      for (const image of menu.querySelectorAll<HTMLImageElement>(
+        ".q-img img",
+      )) {
+        image.loading = "eager";
       }
-    }
+    });
+    const loaded = icons.locator("img.q-img__image--loaded");
+    await expect(loaded).toHaveCount(await icons.count(), {
+      timeout: 15_000,
+    });
 
-    const images = new Map<string, { body: Buffer; contentType: string }>();
-    this.page.on("response", rememberImage);
-    try {
-      await this.speakerButton(lines.length).press("Enter", {
-        timeout: 15_000,
-      });
-      const icons = this.speakerMenu.locator(".q-img");
-      await expect(icons.first()).toBeVisible();
-      await this.speakerMenu.evaluate((menu) => {
-        for (const image of menu.querySelectorAll<HTMLImageElement>(
-          ".q-img img",
-        )) {
-          image.loading = "eager";
-        }
-      });
-      const loaded = icons.locator("img.q-img__image--loaded");
-      await expect(loaded).toHaveCount(await icons.count(), {
-        timeout: 15_000,
-      });
-      const sources = z
-        .array(z.url())
-        .min(1)
-        .parse(
-          await loaded.evaluateAll((elements) =>
-            elements.map((element) => element.getAttribute("src")),
-          ),
-        );
-      await Promise.all(
-        sources.map(async (source) => {
-          const response = responses.get(source);
-          if (response != null) {
-            images.set(source, {
-              body: await response.body(),
-              contentType: response.headers()["content-type"],
-            });
-          }
-        }),
-      );
-      await this.page.keyboard.press("Escape");
-      await expect(this.speakerMenu).toHaveCount(0);
-    } finally {
-      this.page.off("response", rememberImage);
-    }
-
-    // Playwright のルーティングで HTTP キャッシュが無効になるため、事前に開いた一覧の画像を再利用する。
-    await this.page.route(
-      (url) => images.has(url.href),
-      async (route) => {
-        const request = route.request();
-        if (request.method() !== "GET" || request.resourceType() !== "image") {
-          await route.fallback();
-          return;
-        }
-        const image = images.get(request.url());
-        assertNonNullable(image);
-        await route.fulfill(image);
-      },
-    );
+    await this.page.keyboard.press("Escape");
+    await expect(this.speakerMenu).toHaveCount(0);
   }
 
   private async waitForEditor(): Promise<void> {
     const deadline = performance.now() + 90_000;
-    while (performance.now() < deadline) {
-      try {
-        await this.row(1).click({ trial: true, timeout: 350 });
-        return;
-      } catch (error) {
-        if (!(error instanceof errors.TimeoutError)) {
-          throw error;
-        }
-      }
+    const remainingTime = (): number =>
+      Math.max(1, deadline - performance.now());
 
-      for (const name of ["完了", "同意して使用開始", "拒否"]) {
-        const button = this.page.getByRole("button", { name, exact: true });
-        if (!(await button.isVisible())) {
-          continue;
-        }
-        try {
-          await button.click({ timeout: 1000 });
-          break;
-        } catch (error) {
-          if (
-            !(error instanceof errors.TimeoutError) ||
-            (await button.isVisible())
-          ) {
-            throw error;
-          }
-        }
-      }
-      await this.page.waitForTimeout(120);
+    for (const name of ["同意して使用開始", "完了", "拒否"]) {
+      await this.page
+        .getByRole("button", { name, exact: true })
+        .click({ timeout: remainingTime() });
     }
-    const dialogs = await this.page.getByRole("dialog").allInnerTexts();
-    throw new Error(
-      `エディターの入力欄を操作できませんでした。${dialogs.join(" / ")}`,
-    );
+
+    await this.row(1).click({ trial: true, timeout: remainingTime() });
   }
 
   private async prepareView(): Promise<void> {
     const label = "選択音声を書き出し";
-    const exportButton = this.page.getByRole("button", {
-      name: label,
-      exact: true,
-    });
-    if (await exportButton.isVisible()) {
-      await this.page
-        .getByRole("button", { name: "設定", exact: true })
-        .click();
-      await this.page
-        .getByText("ツールバーのカスタマイズ", { exact: true })
-        .click();
-      const dialog = this.page.getByRole("dialog");
-      await dialog.getByRole("listitem").filter({ hasText: label }).click();
-      await dialog.getByRole("button", { name: "保存", exact: true }).click();
-      await dialog
-        .getByRole("button", { name: "ツールバーのカスタマイズを閉じる" })
-        .click();
-    }
-    await expect(exportButton).toHaveCount(0);
+    await this.page.getByRole("button", { name: "設定", exact: true }).click();
+    await this.page
+      .getByText("ツールバーのカスタマイズ", { exact: true })
+      .click();
+    const dialog = this.page.getByRole("dialog");
+    await dialog.getByRole("listitem").filter({ hasText: label }).click();
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await dialog
+      .getByRole("button", { name: "ツールバーのカスタマイズを閉じる" })
+      .click();
+    await expect(
+      this.page.getByRole("button", { name: label, exact: true }),
+    ).toHaveCount(0);
 
     await this.pitchTab.click();
-    const tip = this.page
+    await this.page
       .locator(".tip-tweakable-slider-by-scroll")
-      .getByRole("button", { name: "OK" });
-    if (await tip.isVisible()) {
-      await tip.click();
-    }
+      .getByRole("button", { name: "OK" })
+      .click();
     await this.accentTab.click();
     await this.row(1).click();
     await expect(this.row(1)).toHaveValue("");
-
-    const title = this.page.locator(".window-title");
-    if ((await title.innerText()).includes("999.999.999")) {
-      await title.evaluate((element) => {
-        new MutationObserver(() => {
-          if (element.textContent?.includes("999.999.999") === true) {
-            element.textContent = "VOICEVOX";
-          }
-        }).observe(element, {
-          subtree: true,
-          childList: true,
-          characterData: true,
-        });
-        element.textContent = "VOICEVOX";
-      });
-    }
 
     const splitter = this.page
       .getByTestId("audio-detail-pane-splitter")
@@ -586,7 +460,6 @@ class Demo {
     await this.page.evaluate(async () => {
       await document.fonts.ready;
     });
-    await this.resetCursor();
   }
 
   private async resetCursor(): Promise<void> {

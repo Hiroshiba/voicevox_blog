@@ -24,8 +24,6 @@ pnpm run recordLandingMovie record
 `record` は VOICEVOX ENGINE とブラウザー版エディターを自動で準備し、録画中だけ起動します。
 `src/pages/talk/` の動画 `landing.mp4` とサムネイル `landing-movie-thumb.png` が更新されます。
 
-コマンドやオプションは `pnpm run recordLandingMovie --help` で確認できます。
-
 ## クレジット
 
 - VOICEVOX:ブイブイ・コバコ

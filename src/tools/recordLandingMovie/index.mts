@@ -9,7 +9,6 @@ import { withRecordingServers } from "./servers";
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   renameSync,
@@ -25,13 +24,11 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     "output-dir": { type: "string" },
-    help: { type: "boolean" },
   },
 });
-const showHelp = values.help === true;
-const commandSchema = z.tuple([z.enum(["install-browser", "record"])]);
-const [command] =
-  showHelp && positionals.length === 0 ? [] : commandSchema.parse(positionals);
+const [command] = z
+  .tuple([z.enum(["install-browser", "record"])])
+  .parse(positionals);
 
 const outputDir = values["output-dir"];
 if (outputDir != null) {
@@ -41,25 +38,11 @@ if (outputDir != null) {
   z.string().min(1).parse(outputDir);
 }
 
-if (!showHelp && (process.platform !== "linux" || process.arch !== "x64")) {
+if (process.platform !== "linux" || process.arch !== "x64") {
   throw new Error("録画ツールは Linux x64 専用です");
 }
 
-if (showHelp) {
-  console.log(`使い方
-  pnpm run recordLandingMovie --help
-  pnpm run recordLandingMovie <コマンド> [オプション]
-
-コマンド
-  install-browser  録画用の Chromium をインストール
-  record           紹介動画とサムネイルを保存
-
-オプション
-  --help
-    このヘルプを表示
-  --output-dir <ディレクトリ>
-    record の保存先を指定。既定は ${defaultOutputDir}`);
-} else if (command === "install-browser") {
+if (command === "install-browser") {
   execFileSync("playwright", ["install", "chromium"], { stdio: "inherit" });
 } else {
   await record(resolve(outputDir ?? defaultOutputDir));
@@ -112,13 +95,6 @@ function publishMovie(work: string, output: string, names: string[]): void {
   mkdirSync(staging);
   try {
     for (const name of names) {
-      const destination = join(output, name);
-      const current = lstatSync(destination, { throwIfNoEntry: false });
-      if (current != null && !current.isFile()) {
-        throw new Error(
-          `通常のファイルではないため更新できません。${destination}`,
-        );
-      }
       copyFileSync(join(work, name), join(staging, name));
     }
 

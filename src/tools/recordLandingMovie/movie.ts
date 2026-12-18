@@ -1,7 +1,8 @@
 import {
   type SpeechClip,
   mixSpeech,
-  sampleRate,
+  movieSampleRate,
+  speechSampleRate,
   speechTiming,
   verifyAudio,
 } from "./audio";
@@ -43,11 +44,8 @@ type FrameMarks = {
 
 type Playback = ScreenCapture["playbacks"][number];
 type MarkedPlayback = { playback: Playback; marks: FrameMarks };
-type PlaybackTiming = MarkedPlayback & {
-  speechEnd: number;
-  maxError: number;
-};
-type AlignedSpeech = SpeechClip & { start: number; maxError: number };
+type PlaybackTiming = MarkedPlayback & { speechEnd: number };
+type AlignedSpeech = SpeechClip & { start: number };
 type CursorMove = ScreenCapture["cursorMoves"][number];
 
 function frameList(frames: string[]): string {
@@ -84,7 +82,6 @@ export async function writeMovie(
   const pcm = mixSpeech(clips, frames.length / fps);
   const alignedList = "aligned.ffconcat";
   writeFileSync(join(directory, alignedList), frameList(frames));
-  writeFileSync(join(directory, "audio.pcm"), pcm);
 
   execFileSync(
     "ffmpeg",
@@ -100,11 +97,11 @@ export async function writeMovie(
       "-f",
       "s16le",
       "-ar",
-      String(sampleRate),
+      String(speechSampleRate),
       "-ac",
       "2",
       "-i",
-      "audio.pcm",
+      "pipe:0",
       "-vf",
       "format=yuv420p",
       "-r",
@@ -117,13 +114,15 @@ export async function writeMovie(
       "17",
       "-c:a",
       "aac",
+      "-ar",
+      String(movieSampleRate),
       "-b:a",
       "160k",
       "-movflags",
       "+faststart",
       name,
     ],
-    { cwd: directory, stdio: ["ignore", "inherit", "inherit"] },
+    { cwd: directory, input: pcm, stdio: ["pipe", "inherit", "inherit"] },
   );
 
   const frameCount = readFrameCount(directory, name);
@@ -132,10 +131,8 @@ export async function writeMovie(
       `MP4 のフレーム数が一致しません。${frames.length} 枚、書き出し ${frameCount} 枚`,
     );
   }
-  for (const [index, { start, maxError }] of clips.entries()) {
-    console.log(
-      `${index + 1} 回目 ${start.toFixed(3)} 秒、再生表示の最大誤差 ${maxError} フレーム`,
-    );
+  for (const [index, { start }] of clips.entries()) {
+    console.log(`${index + 1} 回目 ${start.toFixed(3)} 秒`);
   }
   verifyAudio(
     join(directory, name),
@@ -205,7 +202,7 @@ function measurePlaybackTiming(
       `${number} 回目の表示が音声とずれています。${detail} フレーム`,
     );
   }
-  return { marks, playback, speechEnd, maxError };
+  return { marks, playback, speechEnd };
 }
 
 async function readScreen(
@@ -568,12 +565,11 @@ function adjustPauses(
   let offset = 0;
   for (const [
     index,
-    { playback, marks, speechEnd, maxError },
+    { playback, marks, speechEnd },
   ] of playbackTimings.entries()) {
     clips.push({
       ...playback.clip,
       start: (marks.phrases[0] + offset) / fps,
-      maxError,
     });
     if (!("pauseAfter" in playback.ending)) {
       continue;

@@ -63,7 +63,10 @@ export async function withRecordingServers(
               "--strictPort",
             ],
             cwd: editor,
-            env: editorEnv,
+            env: {
+              ...editorEnv,
+              VITE_LATEST_UPDATE_INFOS_URL: `${editorUrl}/updateInfos.json`,
+            },
           },
           editorUrl,
           controller,
