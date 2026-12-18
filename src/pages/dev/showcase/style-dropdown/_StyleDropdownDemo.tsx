@@ -1,35 +1,25 @@
-import StyleDropdown, {
-  useStyleDropdownController,
-} from "@/components/StyleDropdown";
-import { assertNonNullable } from "@/helper";
+import OptionDropdown from "@/components/OptionDropdown";
+import { useState, type JSX } from "react";
 
-export function StyleDropdownClosed({ styles }: { styles: string[] }) {
-  const { selectedStyle, setSelectedStyle } = useStyleDropdownController({
-    styles,
-  });
-  assertNonNullable(selectedStyle);
-  return (
-    <StyleDropdown
-      styles={styles}
-      selectedStyle={selectedStyle}
-      setSelectedStyle={setSelectedStyle}
-      characterName="デモ"
-    />
-  );
-}
+const styles = ["ノーマル", "あまあま", "ツンツン", "セクシー"];
 
-export function StyleDropdownOpened({ styles }: { styles: string[] }) {
-  const { selectedStyle, setSelectedStyle } = useStyleDropdownController({
-    styles,
-  });
-  assertNonNullable(selectedStyle);
+/** スタイル選択の開閉例を表示する */
+export default function StyleDropdownDemo({
+  debugForceOpen,
+}: {
+  debugForceOpen?: boolean;
+}): JSX.Element {
+  const [selectedStyle, setSelectedStyle] = useState(styles[0]);
+
   return (
-    <StyleDropdown
-      styles={styles}
-      selectedStyle={selectedStyle}
-      setSelectedStyle={setSelectedStyle}
-      characterName="デモ"
-      debugForceOpen={true}
+    <OptionDropdown
+      options={styles.map((style) => ({ value: style, label: style }))}
+      value={selectedStyle}
+      onValueChange={setSelectedStyle}
+      ariaLabel="デモのサンプルボイスのスタイルを選択"
+      size="md"
+      shape="pill"
+      debugForceOpen={debugForceOpen}
     />
   );
 }

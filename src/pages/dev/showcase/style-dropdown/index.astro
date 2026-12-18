@@ -1,20 +1,11 @@
 ---
 import Showcase from "../_Showcase.astro";
-import {
-  StyleDropdownClosed,
-  StyleDropdownOpened,
-} from "./_StyleDropdownDemo.tsx";
+import StyleDropdownDemo from "./_StyleDropdownDemo.tsx";
 ---
 
 <Showcase title="StyleDropdown">
   <div class="p-md gap-xl flex flex-col">
-    <StyleDropdownClosed
-      client:load
-      styles={["ノーマル", "あまあま", "ツンツン", "セクシー"]}
-    />
-    <StyleDropdownOpened
-      client:load
-      styles={["ノーマル", "あまあま", "ツンツン", "セクシー"]}
-    />
+    <StyleDropdownDemo client:load />
+    <StyleDropdownDemo client:load debugForceOpen={true} />
   </div>
 </Showcase>

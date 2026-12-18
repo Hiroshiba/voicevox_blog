@@ -7,7 +7,7 @@ export type Styles = ({
   id: string;
 } & (
   | { type: "talk" }
-  | { type: SongStyleType; sampleNames?: Partial<Record<number, string>> }
+  | { type: SongStyleType; sampleNames?: Partial<Record<1 | 2 | 3, string>> }
 ))[];
 
 export type CharacterInfo = {

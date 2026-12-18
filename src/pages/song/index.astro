@@ -147,12 +147,18 @@ const backgroundImageSrc = (await getImage({ src: backgroundImage })).src;
                     : "gap-x-sm justify-center",
                 ]}
               >
-                {libraryCharacters.map((characterInfo) => (
-                  <CharacterCard
-                    characterInfo={characterInfo}
-                    styleType={styleType}
-                  />
-                ))}
+                {libraryCharacters
+                  .filter(({ songVoiceAudios }) =>
+                    songVoiceAudios.some(
+                      (audio) => audio.styleType === styleType,
+                    ),
+                  )
+                  .map((characterInfo) => (
+                    <CharacterCard
+                      characterInfo={characterInfo}
+                      styleType={styleType}
+                    />
+                  ))}
               </div>
             </section>
           ))

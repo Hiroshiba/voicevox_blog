@@ -1,7 +1,8 @@
+import OptionDropdown from "@/components/OptionDropdown";
 import PlayButton from "@/components/PlayButton/PlayButton";
-import { OptionDropdown } from "@/components/StyleDropdown";
 import IconButton from "@/components/ui/IconButton/IconButton";
 import type { CharacterInfo } from "@/constants/type";
+import { assertNonNullable } from "@/helper";
 import {
   faBackwardStep,
   faForwardStep,
@@ -19,47 +20,42 @@ export default function AudioSample({
   characterName: string;
   color: string;
 }): JSX.Element {
-  const [{ styleIndex, sampleIndex }, setSelection] = useState({
-    styleIndex: 0,
-    sampleIndex: 0,
+  const [{ style, sampleUrl }, setSelection] = useState({
+    style: audioSamples[0].style,
+    sampleUrl: audioSamples[0].samples.at(0)?.url,
   });
-  const { style, styleType, samples } = audioSamples[styleIndex];
-  const sample = samples[sampleIndex];
+  const selectedAudioSample = audioSamples.find(
+    (audio) => audio.style === style,
+  );
+  assertNonNullable(selectedAudioSample);
+  const { styleType, samples } = selectedAudioSample;
   const isSong = styleType === "song";
   const libraryName = isSong ? "ソング" : "ハミング";
   const hasMultipleStyles = audioSamples.length > 1;
 
-  const selectStyle = (index: number): void => {
-    if (index !== styleIndex) {
-      setSelection({ styleIndex: index, sampleIndex: 0 });
-    }
-  };
-
-  const selectSample = (index: number): void => {
-    setSelection({ styleIndex, sampleIndex: index });
-  };
-
-  const moveSample = (offset: -1 | 1): void => {
-    selectSample((sampleIndex + offset + samples.length) % samples.length);
+  const selectStyle = (nextStyle: string): void => {
+    if (nextStyle === style) return;
+    const nextAudioSample = audioSamples.find(
+      (audio) => audio.style === nextStyle,
+    );
+    assertNonNullable(nextAudioSample);
+    setSelection({
+      style: nextStyle,
+      sampleUrl: nextAudioSample.samples.at(0)?.url,
+    });
   };
 
   const songTriggerClass = "vv-button-compact border-none bg-transparent";
-  const playButton = (
-    <PlayButton
-      key={sample.url}
-      url={sample.url}
-      name={`${characterName}の${libraryName} ${style}の${sample.name}`}
-      color={color}
-    />
-  );
-
-  return (
+  const styleSelector = (
     <>
       {hasMultipleStyles && (
         <OptionDropdown
-          options={audioSamples.map(({ style }) => style)}
-          selectedIndex={styleIndex}
-          onSelect={selectStyle}
+          options={audioSamples.map(({ style }) => ({
+            value: style,
+            label: style,
+          }))}
+          value={style}
+          onValueChange={selectStyle}
           ariaLabel={`${characterName}の${libraryName}のスタイルを選択。現在は${style}`}
           size={isSong ? "md" : "sm"}
           shape={isSong ? "rounded" : "pill"}
@@ -74,16 +70,47 @@ export default function AudioSample({
           {style}
         </p>
       )}
+    </>
+  );
+  if (samples.length === 0) return styleSelector;
 
+  const sample = samples.find(({ url }) => url === sampleUrl);
+  assertNonNullable(sample);
+
+  const selectSample = (url: string): void => {
+    setSelection({ style, sampleUrl: url });
+  };
+
+  const moveSample = (offset: -1 | 1): void => {
+    const index =
+      (samples.indexOf(sample) + offset + samples.length) % samples.length;
+    selectSample(samples[index].url);
+  };
+
+  const playButton = (
+    <PlayButton
+      key={sample.url}
+      url={sample.url}
+      name={`${characterName}の${libraryName} ${style}の${sample.name}`}
+      color={color}
+    />
+  );
+
+  return (
+    <>
+      {styleSelector}
       {isSong ? (
         <div
           className={`gap-xs flex items-center ${hasMultipleStyles ? "pt-2xs" : "pt-sm"}`}
         >
           {playButton}
           <OptionDropdown
-            options={samples.map(({ name }) => name)}
-            selectedIndex={sampleIndex}
-            onSelect={selectSample}
+            options={samples.map(({ name, url }) => ({
+              value: url,
+              label: name,
+            }))}
+            value={sample.url}
+            onValueChange={selectSample}
             ariaLabel={`${characterName}のソングのサンプルを選択。現在は${sample.name}`}
             size="md"
             shape="rounded"
