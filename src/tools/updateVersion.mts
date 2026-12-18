@@ -72,19 +72,17 @@ if (editorVersion != undefined) {
     `export const APP_VERSION = "${editorVersion}"`,
   );
 }
+if (engineVersion != undefined) {
+  updateFile(
+    "./src/constants/index.ts",
+    /export const ENGINE_VERSION = ".*?"/,
+    `export const ENGINE_VERSION = "${engineVersion}"`,
+  );
+}
 if (nemoVersion != undefined) {
   updateFile(
     "./src/constants/index.ts",
     /export const NEMO_VERSION = ".*?"/,
     `export const NEMO_VERSION = "${nemoVersion}"`,
-  );
-}
-
-// .github/workflows/record_landing_movie.yml
-if (engineVersion != undefined) {
-  updateFile(
-    "./.github/workflows/record_landing_movie.yml",
-    /VOICEVOX_ENGINE_VERSION: ".*?"/,
-    `VOICEVOX_ENGINE_VERSION: "${engineVersion}"`,
   );
 }

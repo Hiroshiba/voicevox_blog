@@ -3,9 +3,6 @@ name: Record landing movie
 on:
   workflow_dispatch:
 
-env:
-  VOICEVOX_ENGINE_VERSION: "0.26.2"
-
 defaults:
   run:
     shell: bash
@@ -34,58 +31,12 @@ jobs:
       - name: Setup recording dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-noto-cjk
+          sudo apt-get install -y 7zip ffmpeg
           pnpm exec playwright install-deps chromium
           pnpm run recordLandingMovie install-browser
 
-      - name: Start VOICEVOX ENGINE
-        id: start-engine
-        run: |
-          container_id=$(docker run --detach --publish 127.0.0.1:50021:50021 \
-            "voicevox/voicevox_engine:cpu-$VOICEVOX_ENGINE_VERSION")
-          echo "container-id=$container_id" >> "$GITHUB_OUTPUT"
-
-          # NOTE: Docker がポートを開いてもエンジンの起動中は接続が切れるため、応答が返るまで再試行する。
-          url="http://127.0.0.1:50021/version"
-          for _ in {1..10}; do
-            if status=$(curl -s -o /dev/null -w '%{http_code}' "$url") && [[ "$status" == 200 ]]; then
-              exit 0
-            fi
-            sleep 5
-          done
-
-          echo "::error::VOICEVOX ENGINE の起動を確認できませんでした。"
-          exit 1
-
-      - name: Start VOICEVOX editor
-        run: |
-          pnpm run recordLandingMovie serve > "$RUNNER_TEMP/landing-editor.log" 2>&1 &
-          editor_pid=$!
-
-          for _ in {1..90}; do
-            if ! kill -0 "$editor_pid" 2>/dev/null; then
-              wait "$editor_pid"
-              break
-            fi
-            if curl -fs -o /dev/null --max-time 3 http://127.0.0.1:5173/; then
-              exit 0
-            fi
-            sleep 3
-          done
-
-          echo "::error::VOICEVOX エディターの起動を確認できませんでした。"
-          exit 1
-
       - name: Record landing movie
         run: pnpm run recordLandingMovie record --output-dir "$RUNNER_TEMP/landing-movie"
-
-      - name: Show engine and editor logs
-        if: always() && steps.start-engine.outputs.container-id != ''
-        run: |
-          docker logs "${{ steps.start-engine.outputs.container-id }}"
-          if [[ -f "$RUNNER_TEMP/landing-editor.log" ]]; then
-            cat "$RUNNER_TEMP/landing-editor.log"
-          fi
 
       - name: Upload landing movie and thumbnail
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -4,8 +4,8 @@
  * カーソルやクリックの波紋の動きを保つため、映像の補正は静止時間の調整にとどめ、異常があれば撮り直す。
  */
 import { RecordingTimingError, captureDemo } from "./demo";
-import { serveEditor } from "./editor";
 import { writeMovie } from "./movie";
+import { withRecordingServers } from "./servers";
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
@@ -30,7 +30,7 @@ const { positionals, values } = parseArgs({
   },
 });
 const showHelp = values.help === true;
-const commandSchema = z.tuple([z.enum(["install-browser", "serve", "record"])]);
+const commandSchema = z.tuple([z.enum(["install-browser", "record"])]);
 const [command] =
   showHelp && positionals.length === 0 ? [] : commandSchema.parse(positionals);
 
@@ -42,6 +42,10 @@ if (outputDir != null) {
   z.string().min(1).parse(outputDir);
 }
 
+if (!showHelp && (process.platform !== "linux" || process.arch !== "x64")) {
+  throw new Error("録画ツールは Linux x64 専用です");
+}
+
 if (showHelp) {
   console.log(`使い方
   pnpm run recordLandingMovie --help
@@ -49,7 +53,6 @@ if (showHelp) {
 
 コマンド
   install-browser  録画用の Chromium をインストール
-  serve            VOICEVOX のブラウザー版エディターを取得して起動
   record           紹介動画とサムネイルを保存
 
 オプション
@@ -65,8 +68,6 @@ if (showHelp) {
   execFileSync(process.execPath, [fileURLToPath(cli), "install", "chromium"], {
     stdio: "inherit",
   });
-} else if (command === "serve") {
-  await serveEditor();
 } else {
   await record(resolve(outputDir ?? defaultOutputDir));
 }
@@ -77,28 +78,34 @@ async function record(output: string): Promise<void> {
   const poster = "landing-movie-thumb.png";
   const maxAttempts = 3;
   try {
-    for (let attempt = 1; ; attempt++) {
-      const take = join(work, `take-${attempt}`);
-      mkdirSync(take);
-      console.log(`録画を開始します。${attempt} / ${maxAttempts} 回目`);
-      try {
-        const capture = await captureDemo(take);
-        await writeMovie(take, movie, poster, capture);
-      } catch (error) {
-        if (
-          !(error instanceof RecordingTimingError) ||
-          attempt === maxAttempts
-        ) {
-          throw error;
+    await withRecordingServers(work, async (signal) => {
+      for (let attempt = 1; ; attempt++) {
+        signal.throwIfAborted();
+        const take = join(work, `take-${attempt}`);
+        mkdirSync(take);
+        console.log(`録画を開始します。${attempt} / ${maxAttempts} 回目`);
+        try {
+          const capture = await captureDemo(take);
+          signal.throwIfAborted();
+          await writeMovie(take, movie, poster, capture);
+        } catch (error) {
+          signal.throwIfAborted();
+          if (
+            !(error instanceof RecordingTimingError) ||
+            attempt === maxAttempts
+          ) {
+            throw error;
+          }
+          console.warn(`撮り直します。${error.message}`);
+          rmSync(take, { recursive: true });
+          continue;
         }
-        console.warn(`撮り直します。${error.message}`);
-        rmSync(take, { recursive: true });
-        continue;
-      }
 
-      publishMovie(take, output, [movie, poster]);
-      break;
-    }
+        signal.throwIfAborted();
+        publishMovie(take, output, [movie, poster]);
+        return;
+      }
+    });
   } catch (error) {
     console.error(`録画作業用ファイルを ${work} に残しました`);
     throw error;

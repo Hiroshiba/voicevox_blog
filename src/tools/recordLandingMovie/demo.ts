@@ -1,5 +1,5 @@
 import { type SpeechClip, phraseTimes, prepareSpeech } from "./audio";
-import { connectEngine, editorUrl, isSynthesisRequest } from "./editor";
+import { editorUrl, engineUrl } from "./servers";
 import { assertNonNullable } from "@/helper";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,6 +29,11 @@ const kobako = "ブイブイ・コバコ";
 const metan = "四国めたん";
 const cursorStart = { x: 360, y: 35 };
 const cursorArrival = 120;
+const synthesisPaths = new Set([
+  "/synthesis",
+  "/streaming_synthesis",
+  "/synthesis_morphing",
+]);
 
 type Point = { x: number; y: number };
 type Box = Point & { width: number; height: number };
@@ -105,7 +110,6 @@ export async function captureDemo(directory: string): Promise<ScreenCapture> {
       ),
     );
 
-    await connectEngine(page);
     await installAudioHook(page);
     await page.route("**/updateInfos.json", (route) =>
       route.fulfill({ json: [] }),
@@ -822,6 +826,15 @@ class Demo {
     ).toHaveAttribute("aria-selected", "true");
     return { switchToAccentAt: cue };
   }
+}
+
+function isSynthesisRequest(request: Request): boolean {
+  const url = new URL(request.url());
+  return (
+    url.origin === engineUrl &&
+    synthesisPaths.has(url.pathname) &&
+    request.method() === "POST"
+  );
 }
 
 async function recordScreen(
