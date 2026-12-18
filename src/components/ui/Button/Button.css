@@ -19,6 +19,12 @@
   user-select: none;
 }
 
+@utility vv-button-compact {
+  &.vv-button {
+    --vv-button-px: var(--vv-button-py);
+  }
+}
+
 @utility vv-button-kind-solid {
   --vv-button-border-width: 0;
   --vv-button-border-color: transparent;

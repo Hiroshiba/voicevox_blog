@@ -6,12 +6,15 @@ const key = "小夜_SAYO" satisfies CharacterKey;
 
 const styles = [
   { name: "ノーマル", id: "normal", type: "talk" },
+  // TODO: 仮の無音サンプルを実際の小夜のソング音声に差し替える
+  { name: "ノーマル", id: "normal", type: "song" },
   { name: "ノーマル", id: "normal", type: "humming" },
 ] satisfies Styles;
 
 export default {
   key,
   name: "小夜/SAYO",
+  englishName: "SAYO",
   id: "sayo",
   rubyName:
     "<ruby>小夜<rp>(</rp><rt>さよ</rt><rp>)</rp></ruby><ruby>/SAYO</ruby>",

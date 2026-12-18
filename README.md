@@ -138,9 +138,13 @@ pnpm run generateThumb
    - `src/assets/talk-audios`にトーク系音声サンプル
    - `src/assets/dormitory-audios`にボイボ寮音声サンプル
    - `src/assets/song-audios`にソング系音声サンプル
+     - `namine_ritsu-song-normal-002.wav` のように、キャラクターID、種別 `song` または `humming`、スタイルID、3桁の番号をハイフンでつなぎます。
+     - スタイルごとに、最初に選択される `001` を含む3件を用意します。
    - `src/assets/portrait-images`に立ち絵
    - `src/assets/bustup-images`にバストアップイラスト
    - `src/constants/characterInfos/`にキャラクター情報追加
+     - ソングの音声を追加する場合は `englishName` に英字名を登録します。
+     - サンプル名を変える場合は、ソングかハミングの該当スタイルに `sampleNames: { 2: "曲名" }` のように指定します。指定しない番号には `サンプル02` のような名前が付きます。
    - `src/constants/characterInfo.ts`にキャラクター情報import
    - 呼び方・製品ページサムネ・ボイボ寮サムネ
 4. バージョンを更新

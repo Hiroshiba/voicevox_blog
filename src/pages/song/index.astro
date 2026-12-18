@@ -2,39 +2,36 @@
 import Button from "@/components/ui/Button/index.astro";
 import { characterKeys } from "@/constants/characterEntry";
 import { characterInfos } from "@/constants/characterInfo";
+import type { SongStyleType } from "@/constants/type";
 import { withBaseUrl } from "@/helper";
 import Base from "@/layouts/Base.astro";
 import { showDownloadModalAttr } from "@/store";
 import { faDownload } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { getImage, Image } from "astro:assets";
+import { getImage } from "astro:assets";
 import CoreLibrarySection from "../_CoreLibrarySection.astro";
 import EngineGuidanceSection from "../_EngineGuidanceSection.astro";
 import OssGuidanceSection from "../_OssGuidanceSection.astro";
-import CharacterCard from "./_CharacterCard";
+import CharacterCard from "./_CharacterCard.astro";
 import backgroundImage from "./background.png";
 import shareThumb from "./share.png";
 
-// ソングを持つキャラクターを前に表示する
-// ソング・ハミングどちらも無いキャラクターはフィルター
-const orderedCharacterKeys = characterKeys
-  .filter((key) => characterInfos[key].songVoiceAudios.length > 0)
-  .toSorted((a, b) => {
-    const hasSong = (songVoiceAudios: { styleType: "song" | "humming" }[]) =>
-      songVoiceAudios.some(({ styleType }) => styleType === "song");
-    return hasSong(characterInfos[a].songVoiceAudios) &&
-      !hasSong(characterInfos[b].songVoiceAudios)
-      ? -1
-      : 1;
-  });
+const libraryCharacters = characterKeys
+  .map((key) => characterInfos[key])
+  .filter(({ songVoiceAudios }) => songVoiceAudios.length > 0);
+const libraries = [
+  { styleType: "song", label: "ソング" },
+  { styleType: "humming", label: "ハミング" },
+] satisfies { styleType: SongStyleType; label: string }[];
 
 // キャラクター数
-const characterCount = orderedCharacterKeys.length;
+const characterCount = libraryCharacters.length;
 
 // スタイル数
-const styleCount = orderedCharacterKeys.reduce((acc, key) => {
-  return acc + characterInfos[key].songVoiceAudios.length;
-}, 0);
+const styleCount = libraryCharacters.reduce(
+  (acc, { songVoiceAudios }) => acc + songVoiceAudios.length,
+  0,
+);
 
 const backgroundImageSrc = (await getImage({ src: backgroundImage })).src;
 ---
@@ -132,25 +129,34 @@ const backgroundImageSrc = (await getImage({ src: backgroundImage })).src;
         </div>
       </div>
 
-      <div class="px-xl mx-auto w-full max-w-6xl">
-        <h2 class="mb-xl text-3xl font-bold">音声ライブラリ一覧</h2>
-        <div class="gap-md flex flex-wrap items-center justify-center">
-          {
-            orderedCharacterKeys.map((characterKey) => (
-              <CharacterCard
-                client:visible
-                characterInfo={characterInfos[characterKey]}
+      <div class="px-xl space-y-3xl mx-auto w-full max-w-6xl">
+        {
+          libraries.map(({ styleType, label }) => (
+            <section aria-labelledby={`${styleType}-library-heading`}>
+              <h2
+                id={`${styleType}-library-heading`}
+                class="mb-xl text-3xl font-bold"
               >
-                <Image
-                  src={characterInfos[characterKey].bustupImage}
-                  alt={characterInfos[characterKey].name}
-                  width={256}
-                  class="block"
-                />
-              </CharacterCard>
-            ))
-          }
-        </div>
+                {label}
+              </h2>
+              <div
+                class:list={[
+                  "gap-y-md flex flex-wrap",
+                  styleType === "song"
+                    ? "gap-x-md items-start"
+                    : "gap-x-sm justify-center",
+                ]}
+              >
+                {libraryCharacters.map((characterInfo) => (
+                  <CharacterCard
+                    characterInfo={characterInfo}
+                    styleType={styleType}
+                  />
+                ))}
+              </div>
+            </section>
+          ))
+        }
       </div>
     </section>
 

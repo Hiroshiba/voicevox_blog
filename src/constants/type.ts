@@ -1,14 +1,19 @@
 import type { CharacterKey } from "@/constants/characterEntry";
 
-export type Styles = {
+export type SongStyleType = "song" | "humming";
+
+export type Styles = ({
   name: string;
   id: string;
-  type: "talk" | "song" | "humming";
-}[];
+} & (
+  | { type: "talk" }
+  | { type: SongStyleType; sampleNames?: Partial<Record<number, string>> }
+))[];
 
 export type CharacterInfo = {
   key: CharacterKey;
   name: string;
+  englishName?: string;
   id: string;
   rubyName: string;
   voiceFeature: string | undefined;
@@ -27,8 +32,8 @@ export type CharacterInfo = {
   talkVoiceAudios: { style: string; urls: string[] }[];
   songVoiceAudios: {
     style: string;
-    styleType: "song" | "humming";
-    urls: string[];
+    styleType: SongStyleType;
+    samples: { name: string; url: string }[];
   }[];
   productShareImage?: ImageMetadata;
   dormitoryVoiceAudios?: string[];

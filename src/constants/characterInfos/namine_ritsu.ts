@@ -15,6 +15,7 @@ const styles = [
 export default {
   key,
   name: "波音リツ",
+  englishName: "Namine Ritsu",
   id: "namine_ritsu",
   rubyName: "<ruby>波音<rp>(</rp><rt>なみね</rt><rp>)</rp>リツ</ruby>",
   voiceFeature: "低めのクールな声",
