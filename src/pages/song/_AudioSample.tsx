@@ -20,29 +20,22 @@ export default function AudioSample({
   characterName: string;
   color: string;
 }): JSX.Element {
-  const [{ style, sampleUrl }, setSelection] = useState({
+  const [{ style, sampleIndex }, setSelection] = useState({
     style: audioSamples[0].style,
-    sampleUrl: audioSamples[0].samples.at(0)?.url,
+    sampleIndex: 0,
   });
   const selectedAudioSample = audioSamples.find(
     (audio) => audio.style === style,
   );
   assertNonNullable(selectedAudioSample);
-  const { styleType, samples } = selectedAudioSample;
+  const { styleType, urls, sampleNames } = selectedAudioSample;
   const isSong = styleType === "song";
   const libraryName = isSong ? "ソング" : "ハミング";
   const hasMultipleStyles = audioSamples.length > 1;
 
   const selectStyle = (nextStyle: string): void => {
     if (nextStyle === style) return;
-    const nextAudioSample = audioSamples.find(
-      (audio) => audio.style === nextStyle,
-    );
-    assertNonNullable(nextAudioSample);
-    setSelection({
-      style: nextStyle,
-      sampleUrl: nextAudioSample.samples.at(0)?.url,
-    });
+    setSelection({ style: nextStyle, sampleIndex: 0 });
   };
 
   const songTriggerClass = "vv-button-compact border-none bg-transparent";
@@ -72,26 +65,24 @@ export default function AudioSample({
       )}
     </>
   );
-  if (samples.length === 0) return styleSelector;
-
-  const sample = samples.find(({ url }) => url === sampleUrl);
-  assertNonNullable(sample);
-
-  const selectSample = (url: string): void => {
-    setSelection({ style, sampleUrl: url });
-  };
+  if (urls.length === 0) return styleSelector;
 
   const moveSample = (offset: -1 | 1): void => {
-    const index =
-      (samples.indexOf(sample) + offset + samples.length) % samples.length;
-    selectSample(samples[index].url);
+    setSelection({
+      style,
+      sampleIndex: (sampleIndex + offset + urls.length) % urls.length,
+    });
   };
 
+  const getSampleName = (index: number): string =>
+    sampleNames?.[index] ?? `サンプル0${index + 1}`;
+  const sampleName = getSampleName(sampleIndex);
+  const sampleUrl = urls[sampleIndex];
   const playButton = (
     <PlayButton
-      key={sample.url}
-      url={sample.url}
-      name={`${characterName}の${libraryName} ${style}の${sample.name}`}
+      key={sampleUrl}
+      url={sampleUrl}
+      name={`${characterName}の${libraryName} ${style}の${sampleName}`}
       color={color}
     />
   );
@@ -105,13 +96,15 @@ export default function AudioSample({
         >
           {playButton}
           <OptionDropdown
-            options={samples.map(({ name, url }) => ({
-              value: url,
-              label: name,
+            options={urls.map((_, index) => ({
+              value: String(index),
+              label: getSampleName(index),
             }))}
-            value={sample.url}
-            onValueChange={selectSample}
-            ariaLabel={`${characterName}のソングのサンプルを選択。現在は${sample.name}`}
+            value={String(sampleIndex)}
+            onValueChange={(value) =>
+              setSelection({ style, sampleIndex: Number(value) })
+            }
+            ariaLabel={`${characterName}のソングのサンプルを選択。現在は${sampleName}`}
             size="md"
             shape="rounded"
             triggerClassName={songTriggerClass}

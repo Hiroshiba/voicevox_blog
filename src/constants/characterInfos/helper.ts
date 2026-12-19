@@ -11,7 +11,6 @@ import {
   dormitoryShareImages,
 } from "@/constants/characterAsset";
 import type { CharacterKey } from "@/constants/characterEntry";
-import z from "zod";
 
 function getBasename(filePath: string): string {
   return filePath.split("/").pop() || filePath.split("\\").pop() || filePath;
@@ -34,11 +33,6 @@ function makeTalkVoiceAudios(key: CharacterKey, styles: Styles) {
     });
 }
 
-const sampleNameSchema = z
-  .string()
-  .trim()
-  .min(1, "サンプル音声の表示名を入力してください");
-
 /** ソング音声をスタイルごとに分ける */
 function makeSongVoiceAudios(key: CharacterKey, styles: Styles) {
   return styles
@@ -56,23 +50,12 @@ function makeSongVoiceAudios(key: CharacterKey, styles: Styles) {
           `キャラクター「${key}」の音声（スタイル：${v.name}、タイプ：${v.type}）の数が0または3ではありません。現在の数：${urls.length}`,
         );
       }
-
-      const names = [
-        v.sampleNames?.[1],
-        v.sampleNames?.[2],
-        v.sampleNames?.[3],
-      ];
-      const samples = urls.map((url, index) => {
-        const name = names[index];
-        return {
-          name:
-            name == undefined
-              ? `サンプル0${index + 1}`
-              : sampleNameSchema.parse(name),
-          url,
-        };
-      });
-      return { style: v.name, styleType: v.type, samples };
+      return {
+        style: v.name,
+        styleType: v.type,
+        urls,
+        sampleNames: v.type === "song" ? v.sampleNames : undefined,
+      };
     });
 }
 

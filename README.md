@@ -143,7 +143,7 @@ pnpm run generateThumb
    - `src/assets/bustup-images`にバストアップイラスト
    - `src/constants/characterInfos/`にキャラクター情報追加
      - ソングのキャラクターは `englishName` に英字名を指定
-     - ソング・ハミングのサンプル名を変える場合は、該当スタイルに `sampleNames: { 2: "曲名" }` のように指定
+     - ソングのサンプル名を変える場合は、該当スタイルに `sampleNames: ["曲名A", "曲名B", "曲名C"]` のように音声の順に指定
    - `src/constants/characterInfo.ts`にキャラクター情報import
    - 呼び方・製品ページサムネ・ボイボ寮サムネ
 4. バージョンを更新

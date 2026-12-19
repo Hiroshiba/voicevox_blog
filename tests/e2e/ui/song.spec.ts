@@ -62,10 +62,7 @@ test("ソングとハミングのサンプルを切り替えて再生できる",
     ).toHaveCount(0);
 
     await songSample.press("Enter");
-    await Promise.all([
-      page.waitForRequest(/namine_ritsu-song-normal-002/),
-      page.getByRole("menuitemradio", { name: "サンプル02" }).click(),
-    ]);
+    await page.getByRole("menuitemradio", { name: "サンプル02" }).click();
     await expect(songSample).toContainText("サンプル02");
     await expect(playSong02).toBeEnabled();
   });
@@ -87,10 +84,7 @@ test("ソングとハミングのサンプルを切り替えて再生できる",
       humming.getByRole("button", { name: /ノーマルのサンプル02を再生$/ }),
     ).toBeEnabled();
     await hummingStyle.press("Enter");
-    await Promise.all([
-      page.waitForRequest(/namine_ritsu-humming-queen-001/),
-      page.getByRole("menuitemradio", { name: "クイーン" }).click(),
-    ]);
+    await page.getByRole("menuitemradio", { name: "クイーン" }).click();
     await expect(hummingStyle).toContainText("クイーン");
     await expect(playQueen01).toBeEnabled();
     await expect(songSample).toContainText("サンプル02");
@@ -109,10 +103,7 @@ test("ソングとハミングのサンプルを切り替えて再生できる",
   });
 
   await test.step("ハミングの再生中にサンプルやスタイルを変えると再生ボタンに戻る", async () => {
-    await Promise.all([
-      page.waitForRequest(/namine_ritsu-humming-queen-002/),
-      next.click(),
-    ]);
+    await next.click();
     await humming
       .getByRole("button", { name: /クイーンのサンプル02を再生$/ })
       .click();

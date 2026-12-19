@@ -7,7 +7,8 @@ export type Styles = ({
   id: string;
 } & (
   | { type: "talk" }
-  | { type: SongStyleType; sampleNames?: Partial<Record<1 | 2 | 3, string>> }
+  | { type: "humming" }
+  | { type: "song"; sampleNames?: string[] }
 ))[];
 
 export type CharacterInfo = {
@@ -33,7 +34,8 @@ export type CharacterInfo = {
   songVoiceAudios: {
     style: string;
     styleType: SongStyleType;
-    samples: { name: string; url: string }[];
+    urls: string[];
+    sampleNames?: string[];
   }[];
   productShareImage?: ImageMetadata;
   dormitoryVoiceAudios?: string[];

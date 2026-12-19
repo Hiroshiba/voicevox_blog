@@ -1,14 +1,22 @@
 import OptionDropdown from "@/components/OptionDropdown";
 import { useState, type JSX } from "react";
 
-const styles = ["ノーマル", "あまあま", "ツンツン", "セクシー"];
+type Props = { styles: string[] };
 
-/** スタイル選択の開閉例を表示する */
-export default function StyleDropdownDemo({
+/** スタイル選択を閉じた状態で表示する */
+export function StyleDropdownClosed({ styles }: Props): JSX.Element {
+  return <StyleDropdownDemo styles={styles} />;
+}
+
+/** スタイル選択を開いた状態で表示する */
+export function StyleDropdownOpened({ styles }: Props): JSX.Element {
+  return <StyleDropdownDemo styles={styles} debugForceOpen={true} />;
+}
+
+function StyleDropdownDemo({
+  styles,
   debugForceOpen,
-}: {
-  debugForceOpen?: boolean;
-}): JSX.Element {
+}: Props & { debugForceOpen?: boolean }): JSX.Element {
   const [selectedStyle, setSelectedStyle] = useState(styles[0]);
 
   return (
