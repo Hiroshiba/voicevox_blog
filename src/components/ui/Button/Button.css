@@ -19,6 +19,10 @@
   user-select: none;
 }
 
+@utility vv-button-compact {
+  --vv-button-px: var(--vv-button-py);
+}
+
 @utility vv-button-kind-solid {
   --vv-button-border-width: 0;
   --vv-button-border-color: transparent;
@@ -26,6 +30,11 @@
 
 @utility vv-button-kind-outline {
   --vv-button-border-width: 1px;
+}
+
+@utility vv-button-kind-ghost {
+  --vv-button-border-width: 0;
+  --vv-button-bg-color: transparent;
 }
 
 @utility vv-button-tone-primary {
