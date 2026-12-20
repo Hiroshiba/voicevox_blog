@@ -45,8 +45,8 @@ importers:
         specifier: ^1.0.0
         version: 1.1.0(nanostores@1.2.0)(react@19.2.4)
       '@playwright/test':
-        specifier: ^1.57.0
-        version: 1.59.1
+        specifier: 1.66.0
+        version: 1.66.0
       '@radix-ui/react-collapsible':
         specifier: ^1.1.12
         version: 1.1.12(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -120,8 +120,8 @@ importers:
         specifier: ^1.1.0
         version: 1.2.0
       playwright:
-        specifier: ^1.57.0
-        version: 1.59.1
+        specifier: 1.66.0
+        version: 1.66.0
       prettier:
         specifier: ^3.7.4
         version: 3.8.1
@@ -967,9 +967,9 @@ packages:
     resolution: {integrity: sha512-QNqXyfVS2wm9hweSYD2O7F0G06uurj9kZ96TRQE5Y9hU7+tgdZwIkbAKc5Ocy1HxEY2kuDQa6cQ1WRs/O5LFKA==}
     engines: {node: ^12.20.0 || ^14.18.0 || >=16.0.0}
 
-  '@playwright/test@1.59.1':
-    resolution: {integrity: sha512-PG6q63nQg5c9rIi4/Z5lR5IVF7yU5MqmKaPOe0HSc0O2cX1fPi96sUQu5j7eo4gKCkB2AnNGoWt7y4/Xx3Kcqg==}
-    engines: {node: '>=18'}
+  '@playwright/test@1.66.0':
+    resolution: {integrity: sha512-P+EWb/ZNUIcVi5ohPAEZaNk1udV7Q+aW+AuQ4P2QKKOrU90AGjBL4TV0zZKNTON7KkEX6i7OQJisgwIqfozbAw==}
+    engines: {node: '>=20'}
     hasBin: true
 
   '@qwik.dev/partytown@0.11.2':
@@ -2424,11 +2424,6 @@ packages:
     resolution: {integrity: sha512-dKx12eRCVIzqCxFGplyFKJMPvLEWgmNtUrpTiJIR5u97zEhRG8ySrtboPHZXx7daLxQVrl643cTzbab2tkQjxg==}
     engines: {node: '>= 0.4'}
 
-  fsevents@2.3.2:
-    resolution: {integrity: sha512-xiqMQR4xAeHTuB9uWm+fFRcIOgKBMiOBP+eXiyT7jsgVCq1bkVygt00oASowB7EdtpOHaaPgKt812P9ab+DDKA==}
-    engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
-    os: [darwin]
-
   fsevents@2.3.3:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
@@ -3269,14 +3264,14 @@ packages:
     resolution: {integrity: sha512-QP88BAKvMam/3NxH6vj2o21R6MjxZUAd6nlwAS/pnGvN9IVLocLHxGYIzFhg6fUQ+5th6P4dv4eW9jX3DSIj7A==}
     engines: {node: '>=12'}
 
-  playwright-core@1.59.1:
-    resolution: {integrity: sha512-HBV/RJg81z5BiiZ9yPzIiClYV/QMsDCKUyogwH9p3MCP6IYjUFu/MActgYAvK0oWyV9NlwM3GLBjADyWgydVyg==}
-    engines: {node: '>=18'}
+  playwright-core@1.66.0:
+    resolution: {integrity: sha512-VjAtmvoI0E5oNYeas7l4sVNybr2Q0fW67YLQGdXQgYvG4YV2DivtSDRaKnVuJuRYhqE6lBs/Mbq7B0FELupSjA==}
+    engines: {node: '>=20'}
     hasBin: true
 
-  playwright@1.59.1:
-    resolution: {integrity: sha512-C8oWjPR3F81yljW9o5OxcWzfh6avkVwDD2VYdwIGqTkl+OGFISgypqzfu7dOe4QNLL2aqcWBmI3PMtLIK233lw==}
-    engines: {node: '>=18'}
+  playwright@1.66.0:
+    resolution: {integrity: sha512-GG19jftmeefQi14e+ovv4xQP+ZSZubqV7ZMcszvP27vE9Ke2SX/RlwmToHvq+IWCTZnidHuEWgdG3j8tqgwTfg==}
+    engines: {node: '>=20'}
     hasBin: true
 
   possible-typed-array-names@1.1.0:
@@ -4957,9 +4952,9 @@ snapshots:
 
   '@pkgr/core@0.2.9': {}
 
-  '@playwright/test@1.59.1':
+  '@playwright/test@1.66.0':
     dependencies:
-      playwright: 1.59.1
+      playwright: 1.66.0
 
   '@qwik.dev/partytown@0.11.2':
     dependencies:
@@ -6640,9 +6635,6 @@ snapshots:
     dependencies:
       is-callable: 1.2.7
 
-  fsevents@2.3.2:
-    optional: true
-
   fsevents@2.3.3:
     optional: true
 
@@ -7793,13 +7785,11 @@ snapshots:
 
   picomatch@4.0.4: {}
 
-  playwright-core@1.59.1: {}
+  playwright-core@1.66.0: {}
 
-  playwright@1.59.1:
+  playwright@1.66.0:
     dependencies:
-      playwright-core: 1.59.1
-    optionalDependencies:
-      fsevents: 2.3.2
+      playwright-core: 1.66.0
 
   possible-typed-array-names@1.1.0: {}
 
@@ -8844,7 +8834,7 @@ time:
   '@fortawesome/free-solid-svg-icons@7.2.0': '2026-02-10T19:26:07.963Z'
   '@fortawesome/react-fontawesome@3.3.0': '2026-03-20T03:08:56.450Z'
   '@nanostores/react@1.1.0': '2026-03-16T22:32:11.549Z'
-  '@playwright/test@1.59.1': '2026-04-01T17:59:00.155Z'
+  '@playwright/test@1.66.0': '2026-12-10T19:55:20.615Z'
   '@radix-ui/react-collapsible@1.1.12': '2025-08-13T20:47:34.351Z'
   '@radix-ui/react-dialog@1.1.15': '2025-08-13T20:47:49.160Z'
   '@radix-ui/react-dropdown-menu@2.1.16': '2025-08-13T20:48:26.976Z'
@@ -8869,7 +8859,7 @@ time:
   fuse.js@7.3.0: '2026-04-04T16:58:52.671Z'
   mdast-util-to-string@4.0.0: '2023-07-07T16:19:50.488Z'
   nanostores@1.2.0: '2026-03-14T22:43:51.001Z'
-  playwright@1.59.1: '2026-04-01T17:58:48.894Z'
+  playwright@1.66.0: '2026-12-10T19:53:14.919Z'
   prettier-plugin-astro-organize-imports@0.4.11: '2024-11-04T13:59:03.800Z'
   prettier-plugin-astro@0.14.1: '2024-07-16T16:01:44.979Z'
   prettier-plugin-tailwindcss@0.7.2: '2025-12-01T15:41:29.523Z'

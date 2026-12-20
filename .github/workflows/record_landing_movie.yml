@@ -1,0 +1,64 @@
+name: Try Chromium recording
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  record:
+    if: github.ref == 'refs/heads/try-chromium-recording'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-environment
+
+      - name: Setup recording dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y 7zip ffmpeg pulseaudio
+          pnpm exec playwright install --with-deps --no-shell chromium
+
+      - name: Record Chromium tab
+        run: |
+          output="$RUNNER_TEMP/chromium-recording"
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=voicevox_recording
+          pactl set-default-sink voicevox_recording
+          mkdir -p "$output"
+          pnpm run generateMovie record-chromium --output-dir "$output" 2>&1 |
+            tee "$output/record.log"
+
+      - name: Verify Chromium recording
+        run: |
+          output="$RUNNER_TEMP/chromium-recording"
+          movie="$output/landing.mp4"
+          ffprobe -v error -show_streams -show_format -of json "$movie" |
+            tee "$output/ffprobe.json"
+          ffmpeg -hide_banner -nostats -xerror -i "$movie" -map 0:v:0 -map 0:a:0 \
+            -af volumedetect -f null - 2>&1 | tee "$output/decode.log"
+          jq -e 'any(.streams[]; .codec_type == "video" and .width == 2048 and .height == 1280)' \
+            "$output/ffprobe.json"
+          awk '/max_volume:/ { print $(NF - 1) }' "$output/decode.log" |
+            jq -se 'length == 1 and .[0] > -60'
+
+      - name: Upload Chromium recording and diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: chromium-recording
+          path: ${{ runner.temp }}/chromium-recording
+          if-no-files-found: error
+          compression-level: 0

@@ -3,12 +3,13 @@
  * VOICEVOX のブラウザー版を自動操作し、画面と音声を合わせた動画とサムネイルを書き出す。
  * カーソルやクリックの波紋の動きを保つため、映像の補正は静止時間の調整にとどめ、異常があれば撮り直す。
  */
-import { RecordingTimingError, captureDemo } from "./demo";
+import { RecordingTimingError, captureChromiumDemo, captureDemo } from "./demo";
 import { writeMovie } from "./movie";
 import { withRecordingServers } from "./servers";
 import {
   copyFileSync,
   mkdirSync,
+  mkdtempDisposableSync,
   mkdtempSync,
   renameSync,
   rmSync,
@@ -25,14 +26,33 @@ const { positionals, values } = parseArgs({
     "output-dir": { type: "string" },
   },
 });
-z.tuple([z.literal("record")]).parse(positionals);
-const outputDir = z.string().min(1).optional().parse(values["output-dir"]);
+const [command] = z
+  .tuple([z.enum(["record", "record-chromium"])])
+  .parse(positionals);
+const outputDir = z.string().min(1);
 
 if (process.platform !== "linux" || process.arch !== "x64") {
   throw new Error("録画ツールは Linux x64 専用です");
 }
 
-await record(resolve(outputDir ?? defaultOutputDir));
+if (command === "record-chromium") {
+  await recordChromium(resolve(outputDir.parse(values["output-dir"])));
+} else {
+  await record(
+    resolve(outputDir.parse(values["output-dir"] ?? defaultOutputDir)),
+  );
+}
+
+async function recordChromium(output: string): Promise<void> {
+  mkdirSync(output, { recursive: true });
+  using work = mkdtempDisposableSync(join(tmpdir(), "voicevox-landing-"));
+  const saved = await withRecordingServers(work.path, async (signal) => {
+    await captureChromiumDemo(output);
+    signal.throwIfAborted();
+    return output;
+  });
+  console.log(`Chromium の録画を ${saved} に保存しました`);
+}
 
 async function record(output: string): Promise<void> {
   const work = mkdtempSync(join(tmpdir(), "voicevox-landing-"));

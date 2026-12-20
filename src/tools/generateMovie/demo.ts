@@ -2,9 +2,17 @@ import { type SpeechClip, phraseTimes, prepareSpeech } from "./audio";
 import { editorUrl, engineUrl } from "./servers";
 import { assertNonNullable } from "@/helper";
 import { writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { type Locator, type Page, type Request, chromium } from "playwright";
+import {
+  type CDPSession,
+  type LaunchOptions,
+  type Locator,
+  type Page,
+  type Request,
+  chromium,
+} from "playwright";
 import { expect } from "playwright/test";
 import z from "zod";
 
@@ -35,6 +43,9 @@ type PlaybackPlan = PlaybackPause | AccentSwitch;
 type ActivePlayback = PlaybackPause | (AccentSwitch & { tabPosition: Point });
 type PlaybackEnding = PlaybackPause | { switchToAccentAt: number };
 type Playback = {
+  label: string;
+  clickedAt: number;
+  endedAt: number;
   clip: SpeechClip;
   offsets: number[];
   phrases: PhraseBounds[];
@@ -74,8 +85,27 @@ declare global {
 
 /** エディターで台本どおりの再生を撮影する。 */
 export async function captureDemo(directory: string): Promise<ScreenCapture> {
+  return withDemo({}, (demo, page, rehearsal) =>
+    recordScreen(demo, page, directory, rehearsal),
+  );
+}
+
+/** Chromium でエディターの画面と音声を一つの MP4 に録画する。 */
+export async function captureChromiumDemo(directory: string): Promise<void> {
+  await withDemo(
+    { channel: "chromium", ignoreDefaultArgs: ["--mute-audio"] },
+    (demo, page, rehearsal) =>
+      recordChromiumScreen(demo, page, directory, rehearsal),
+  );
+}
+
+async function withDemo<T>(
+  options: Pick<LaunchOptions, "channel" | "ignoreDefaultArgs">,
+  record: (demo: Demo, page: Page, rehearsal: Speech[]) => Promise<T>,
+): Promise<T> {
   const scale = movieSize.width / viewport.width;
   const browser = await chromium.launch({
+    ...options,
     args: [
       "--autoplay-policy=no-user-gesture-required",
       `--force-device-scale-factor=${scale}`,
@@ -103,7 +133,7 @@ export async function captureDemo(directory: string): Promise<ScreenCapture> {
     await demo.prepare();
     const rehearsal = await demo.rehearse();
     await demo.prepareRecording();
-    return await recordScreen(demo, page, directory, rehearsal);
+    return await record(demo, page, rehearsal);
   } finally {
     await browser.close();
   }
@@ -331,8 +361,17 @@ class Demo {
         await this.armAudio("idle");
       }
       const playback = await this.startPlayback(plan);
+      const clickedAt = Date.now() / 1000;
       const ending = await this.finishPlayback(playback, times);
-      playbacks.push({ clip, offsets: times.offsets, phrases, ending });
+      playbacks.push({
+        label,
+        clickedAt,
+        endedAt: Date.now() / 1000,
+        clip,
+        offsets: times.offsets,
+        phrases,
+        ending,
+      });
       console.log(`本番 ${playbacks.length} ${label}`);
     });
     return { playbacks, cursorMoves };
@@ -793,6 +832,90 @@ async function recordScreen(
     return { ...timeline, playbacks };
   } finally {
     await session.detach();
+  }
+}
+
+async function recordChromiumScreen(
+  demo: Demo,
+  page: Page,
+  directory: string,
+  rehearsal: Speech[],
+): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  try {
+    const { product } = await session.send("Browser.getVersion");
+    console.log(product);
+    const settings = {
+      audio: true,
+      maxWidth: movieSize.width,
+      maxHeight: movieSize.height,
+      frameRate: fps,
+    };
+    const startedAt = Date.now() / 1000;
+    const { stream } = z
+      .object({ stream: z.string().min(1) })
+      .parse(await session.send("Page.startScreenRecording", settings));
+    try {
+      await page.waitForTimeout(350);
+      const { playbacks, cursorMoves } = await demo.act(rehearsal);
+      const actions = {
+        product,
+        settings,
+        viewport,
+        startedAt,
+        endedAt: Date.now() / 1000,
+        playbacks: playbacks.map(({ label, clickedAt, endedAt, ending }) => ({
+          label,
+          clickedAt,
+          endedAt,
+          ending,
+        })),
+        cursorMoves,
+      };
+      writeFileSync(
+        join(directory, "actions.json"),
+        JSON.stringify(actions, null, 2),
+      );
+    } finally {
+      // 停止時に確定する末尾の断片も回収する。
+      await session
+        .send("Page.stopScreenRecording", undefined, { timeout: 60_000 })
+        .finally(() =>
+          saveChromiumRecording(
+            session,
+            stream,
+            join(directory, "landing.mp4"),
+          ),
+        );
+    }
+  } finally {
+    await session.detach();
+  }
+}
+
+async function saveChromiumRecording(
+  session: CDPSession,
+  handle: string,
+  path: string,
+): Promise<void> {
+  const chunk = z.object({
+    base64Encoded: z.boolean().optional(),
+    data: z.string(),
+    eof: z.boolean(),
+  });
+  try {
+    await using file = await open(path, "wx");
+    for (;;) {
+      const { base64Encoded, data, eof } = chunk.parse(
+        await session.send("IO.read", { handle, size: 1024 * 1024 }),
+      );
+      await file.appendFile(data, base64Encoded === true ? "base64" : "utf8");
+      if (eof) {
+        break;
+      }
+    }
+  } finally {
+    await session.send("IO.close", { handle });
   }
 }
 
