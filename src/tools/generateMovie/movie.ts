@@ -1,7 +1,9 @@
 import {
+  AudioTimingError,
   type SpeechClip,
   mixSpeech,
   movieSampleRate,
+  readSpeechStarts,
   speechSampleRate,
   speechTiming,
   verifyAudio,
@@ -12,10 +14,18 @@ import {
   type ScreenCapture,
   fps,
   movieSize,
+  verifyFrameTimes,
 } from "./demo";
 import { assertNonNullable } from "@/helper";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import {
+  closeSync,
+  mkdtempDisposableSync,
+  openSync,
+  readSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import z from "zod";
@@ -27,7 +37,6 @@ const chartWidth = 141;
 const chartHeight = 49;
 
 type ScreenFrame = {
-  name: string;
   blue: Uint8Array;
   highlight: number;
   controlDarkness: number;
@@ -35,6 +44,7 @@ type ScreenFrame = {
   playCursor: Uint8Array;
   cursorProgress: number | undefined;
 };
+type ImageFrame = ScreenFrame & { name: string };
 
 type FrameMarks = {
   phrases: number[];
@@ -63,11 +73,7 @@ export async function writeMovie(
   const firstFrame = capture.frames[0];
   assertNonNullable(firstFrame);
   const { width, height } = await sharp(join(directory, firstFrame)).metadata();
-  if (width !== movieSize.width || height !== movieSize.height) {
-    throw new Error(
-      `Chromium の収録解像度が ${movieSize.width}×${movieSize.height} ではありません。${width}×${height}`,
-    );
-  }
+  verifyResolution(width, height);
 
   const source = await readScreen(
     directory,
@@ -75,9 +81,11 @@ export async function writeMovie(
     capture.cursorMoves,
   );
   verifyCursorMoves(source, capture.cursorMoves);
-  const timings = screenMarks(source, capture.playbacks).map((marked, index) =>
-    measurePlaybackTiming(marked, index + 1),
-  );
+  const timings = screenMarks(
+    source,
+    capture.playbacks,
+    playbackStarts(source),
+  ).map((marked, index) => measurePlaybackTiming(marked, index + 1));
   const { frames, clips } = adjustPauses(source, timings);
   const pcm = mixSpeech(clips, frames.length / fps);
   const alignedList = "aligned.ffconcat";
@@ -135,7 +143,7 @@ export async function writeMovie(
     console.log(`${index + 1} 回目 ${start.toFixed(3)} 秒`);
   }
   verifyAudio(
-    join(directory, name),
+    readSpeechStarts(join(directory, name), "mixed"),
     clips.map(({ start }) => start),
   );
   execFileSync(
@@ -143,6 +151,79 @@ export async function writeMovie(
     ["-v", "error", "-i", name, "-frames:v", "1", "-update", "1", poster],
     { cwd: directory, stdio: "inherit" },
   );
+}
+
+/** Chromium が録画した映像と音声のタイミングを検証する。 */
+export function verifyChromiumMovie(
+  directory: string,
+  name: string,
+  { playbacks, cursorMoves }: Omit<ScreenCapture, "frames">,
+): void {
+  const movie = join(directory, name);
+  const frames = readChromiumScreen(movie, cursorMoves);
+  const starts = playbackStarts(frames);
+  const spoken = readSpeechStarts(movie, "chromium");
+  const checks = [
+    () => verifyCursorMoves(frames, cursorMoves),
+    () => {
+      if (starts.length === playbacks.length) {
+        verifyAudio(
+          spoken,
+          starts.map((start) => start / fps),
+        );
+      } else {
+        console.log(`音声で ${spoken.length} 回の発声を検出しました`);
+      }
+    },
+    () => {
+      const marked = screenMarks(frames, playbacks, starts);
+      for (const [index, playback] of marked.entries()) {
+        measurePlaybackTiming(playback, index + 1);
+        if ("pauseAfter" in playback.playback.ending) {
+          findCursorMovementAfter(
+            frames,
+            playback.marks,
+            marked[index + 1].marks,
+            index + 1,
+          );
+        }
+      }
+    },
+  ];
+
+  const errors: Error[] = [];
+  for (const check of checks) {
+    try {
+      check();
+    } catch (error) {
+      if (
+        !(error instanceof RecordingTimingError) &&
+        !(error instanceof AudioTimingError)
+      ) {
+        throw error;
+      }
+      errors.push(error);
+    }
+  }
+  if (errors.length > 0) {
+    throw new RecordingTimingError(
+      errors.map(({ message }) => message).join("\n"),
+      {
+        cause: new AggregateError(errors),
+      },
+    );
+  }
+}
+
+function verifyResolution(
+  width: number | undefined,
+  height: number | undefined,
+): void {
+  if (width !== movieSize.width || height !== movieSize.height) {
+    throw new Error(
+      `Chromium の収録解像度が ${movieSize.width}×${movieSize.height} ではありません。${width}×${height}`,
+    );
+  }
 }
 
 function readFrameCount(directory: string, name: string): number {
@@ -197,8 +278,8 @@ async function readScreen(
   directory: string,
   frames: string[],
   moves: CursorMove[],
-): Promise<ScreenFrame[]> {
-  const screen: ScreenFrame[] = [];
+): Promise<ImageFrame[]> {
+  const screen: ImageFrame[] = [];
   let previous: { name: string; pixels: Buffer } | undefined;
 
   for (const [index, name] of frames.entries()) {
@@ -215,11 +296,87 @@ async function readScreen(
       previous = { name, pixels };
     }
 
-    const move = moves.find(
-      ({ firstFrame, lastFrame }) => firstFrame <= index && index <= lastFrame,
-    );
-    screen.push(readFrame(name, previous.pixels, move));
+    screen.push({ name, ...readFrame(previous.pixels, moves, index) });
   }
+  return screen;
+}
+
+function readChromiumScreen(movie: string, moves: CursorMove[]): ScreenFrame[] {
+  const probe = execFileSync(
+    "ffprobe",
+    [
+      "-v",
+      "error",
+      "-select_streams",
+      "v:0",
+      "-show_entries",
+      "stream=width,height:frame=pts_time",
+      "-of",
+      "json",
+      movie,
+    ],
+    { encoding: "utf8" },
+  );
+  const { frames, streams } = z
+    .object({
+      frames: z.array(
+        z.object({ pts_time: z.string().pipe(z.coerce.number()) }),
+      ),
+      streams: z.tuple([z.object({ width: z.number(), height: z.number() })]),
+    })
+    .parse(JSON.parse(probe));
+  verifyResolution(streams[0].width, streams[0].height);
+  verifyFrameTimes(frames.map(({ pts_time }) => pts_time));
+
+  using work = mkdtempDisposableSync(join(tmpdir(), "voicevox-landing-"));
+  const pixelsFile = join(work.path, "frames.rgb");
+  execFileSync(
+    "ffmpeg",
+    [
+      "-v",
+      "error",
+      "-xerror",
+      "-copyts",
+      "-i",
+      movie,
+      "-map",
+      "0:v:0",
+      "-vf",
+      `fps=${fps}:start_time=0,scale=${analysisWidth}:${analysisHeight}:flags=lanczos`,
+      "-pix_fmt",
+      "rgb24",
+      "-threads",
+      "1",
+      "-f",
+      "rawvideo",
+      pixelsFile,
+    ],
+    { stdio: "inherit" },
+  );
+
+  const screen: ScreenFrame[] = [];
+  const pixels = Buffer.alloc(analysisWidth * analysisHeight * 3);
+  const fd = openSync(pixelsFile, "r");
+  try {
+    for (;;) {
+      const bytes = readSync(fd, pixels);
+      if (bytes === 0) {
+        break;
+      }
+      if (bytes !== pixels.length) {
+        throw new Error("Chromium の検証用フレームの画素数が一致しません");
+      }
+      screen.push(readFrame(pixels, moves, screen.length));
+    }
+  } finally {
+    closeSync(fd);
+  }
+  if (screen.length === 0) {
+    throw new RecordingTimingError("録画フレームがありません");
+  }
+  console.log(
+    `Chromium の収録が完了しました。元の映像 ${frames.length} 枚、判定用 ${screen.length} フレーム`,
+  );
   return screen;
 }
 
@@ -232,9 +389,9 @@ function isBlue(frame: Buffer, offset: number, tolerance: number): boolean {
 }
 
 function readFrame(
-  name: string,
   frame: Buffer,
-  move: CursorMove | undefined,
+  moves: CursorMove[],
+  index: number,
 ): ScreenFrame {
   const blue = new Uint8Array(analysisWidth);
   let highlight = 0;
@@ -255,8 +412,10 @@ function readFrame(
       }
     }
   }
+  const move = moves.find(
+    ({ firstFrame, lastFrame }) => firstFrame <= index && index <= lastFrame,
+  );
   return {
-    name,
     blue,
     highlight,
     controlDarkness,
@@ -421,8 +580,8 @@ function median(values: number[]): number {
 function screenMarks(
   frames: ScreenFrame[],
   playbacks: Playback[],
+  starts: number[],
 ): MarkedPlayback[] {
-  const starts = playbackStarts(frames);
   if (starts.length !== playbacks.length) {
     throw new RecordingTimingError(
       `映像で ${playbacks.length} 回の再生開始を特定できませんでした。検出したフレーム ${starts.join(", ")}`,
@@ -544,10 +703,10 @@ function phraseFrames(
 }
 
 function adjustPauses(
-  source: ScreenFrame[],
+  source: ImageFrame[],
   playbackTimings: PlaybackTiming[],
 ): { frames: string[]; clips: AlignedSpeech[] } {
-  const frames: ScreenFrame[] = [];
+  const frames: ImageFrame[] = [];
   const clips: AlignedSpeech[] = [];
   let from = 0;
   let offset = 0;
@@ -565,28 +724,17 @@ function adjustPauses(
 
     const first = marks.end + 1;
     const next = playbackTimings[index + 1].marks;
-    const reference = source[marks.end].playCursor;
-    const differences = source
-      .slice(first, next.phrases[0])
-      .map(({ playCursor }) =>
-        playCursor.reduce(
-          (count, dark, pixel) => count + Number(dark !== reference[pixel]),
-          0,
-        ),
-      );
-    const moving = differences.findIndex((count) => count >= 10);
-    if (moving < 0) {
-      throw new RecordingTimingError(
-        `${index + 1} 回目の再生後にカーソルの移動を特定できませんでした`,
-      );
-    }
-    const stationary = differences.findIndex((count) => count > 0);
-    const movement = first + moving;
+    const { movement, stationary } = findCursorMovementAfter(
+      source,
+      marks,
+      next,
+      index + 1,
+    );
     const wanted = Math.round((speechEnd + playback.ending.pauseAfter) * fps);
     const change = Math.max(wanted - movement, -stationary);
     frames.push(...source.slice(from, first));
     frames.push(
-      ...Array<ScreenFrame>(Math.max(0, change)).fill(source[marks.end]),
+      ...Array<ImageFrame>(Math.max(0, change)).fill(source[marks.end]),
     );
     from = first + Math.max(0, -change);
     offset += change;
@@ -598,4 +746,32 @@ function adjustPauses(
   }
   frames.push(...source.slice(from));
   return { frames: frames.map(({ name }) => name), clips };
+}
+
+function findCursorMovementAfter(
+  source: ScreenFrame[],
+  marks: FrameMarks,
+  next: FrameMarks,
+  number: number,
+): { movement: number; stationary: number } {
+  const first = marks.end + 1;
+  const reference = source[marks.end].playCursor;
+  const differences = source
+    .slice(first, next.phrases[0])
+    .map(({ playCursor }) =>
+      playCursor.reduce(
+        (count, dark, pixel) => count + Number(dark !== reference[pixel]),
+        0,
+      ),
+    );
+  const moving = differences.findIndex((count) => count >= 10);
+  if (moving < 0) {
+    throw new RecordingTimingError(
+      `${number} 回目の再生後にカーソルの移動を特定できませんでした`,
+    );
+  }
+  return {
+    movement: first + moving,
+    stationary: differences.findIndex((count) => count > 0),
+  };
 }

@@ -41,19 +41,6 @@ jobs:
           pnpm run generateMovie record-chromium --output-dir "$output" 2>&1 |
             tee "$output/record.log"
 
-      - name: Verify Chromium recording
-        run: |
-          output="$RUNNER_TEMP/chromium-recording"
-          movie="$output/landing.mp4"
-          ffprobe -v error -show_streams -show_format -of json "$movie" |
-            tee "$output/ffprobe.json"
-          ffmpeg -hide_banner -nostats -xerror -i "$movie" -map 0:v:0 -map 0:a:0 \
-            -af volumedetect -f null - 2>&1 | tee "$output/decode.log"
-          jq -e 'any(.streams[]; .codec_type == "video" and .width == 2048 and .height == 1280)' \
-            "$output/ffprobe.json"
-          awk '/max_volume:/ { print $(NF - 1) }' "$output/decode.log" |
-            jq -se 'length == 1 and .[0] > -60'
-
       - name: Upload Chromium recording and diagnostics
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

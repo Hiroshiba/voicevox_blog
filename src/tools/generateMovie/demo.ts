@@ -1,4 +1,9 @@
-import { type SpeechClip, phraseTimes, prepareSpeech } from "./audio";
+import {
+  type SpeechClip,
+  phraseTimes,
+  prepareSpeech,
+  speechTiming,
+} from "./audio";
 import { editorUrl, engineUrl } from "./servers";
 import { assertNonNullable } from "@/helper";
 import { writeFileSync } from "node:fs";
@@ -91,11 +96,14 @@ export async function captureDemo(directory: string): Promise<ScreenCapture> {
 }
 
 /** Chromium でエディターの画面と音声を一つの MP4 に録画する。 */
-export async function captureChromiumDemo(directory: string): Promise<void> {
-  await withDemo(
+export async function captureChromiumDemo(
+  directory: string,
+  name: string,
+): Promise<Omit<ScreenCapture, "frames">> {
+  return withDemo(
     { channel: "chromium", ignoreDefaultArgs: ["--mute-audio"] },
     (demo, page, rehearsal) =>
-      recordChromiumScreen(demo, page, directory, rehearsal),
+      recordChromiumScreen(demo, page, directory, name, rehearsal),
   );
 }
 
@@ -749,6 +757,29 @@ function isSynthesisRequest(request: Request): boolean {
   );
 }
 
+async function withCachedSpeech<T>(
+  page: Page,
+  record: () => Promise<T>,
+): Promise<T> {
+  let cacheMisses = 0;
+  function countSynthesis(request: Request): void {
+    if (isSynthesisRequest(request)) {
+      cacheMisses++;
+    }
+  }
+
+  page.on("request", countSynthesis);
+  try {
+    const recording = await record();
+    if (cacheMisses !== 0) {
+      throw new Error(`本番中に ${cacheMisses} 回の音声合成が発生しました`);
+    }
+    return recording;
+  } finally {
+    page.off("request", countSynthesis);
+  }
+}
+
 async function recordScreen(
   demo: Demo,
   page: Page,
@@ -756,12 +787,6 @@ async function recordScreen(
   rehearsal: Speech[],
 ): Promise<ScreenCapture> {
   const frames: RecordedFrame[] = [];
-  let cacheMisses = 0;
-  function countSynthesis(request: Request): void {
-    if (isSynthesisRequest(request)) {
-      cacheMisses++;
-    }
-  }
 
   // Playwright 1.59 の録画コールバックでは Chromium の描画時刻を取得できない。
   const session = await page.context().newCDPSession(page);
@@ -810,19 +835,15 @@ async function recordScreen(
     return { start, end, ...actions };
   }
 
-  page.on("request", countSynthesis);
   session.on("Page.screencastFrame", saveFrame);
   try {
-    const recording = await Promise.race([frameFailure, record()]).finally(
-      () => {
-        session.off("Page.screencastFrame", saveFrame);
-        page.off("request", countSynthesis);
-      },
-    );
-    await Promise.all(acknowledgements);
-    if (cacheMisses !== 0) {
-      throw new Error(`本番中に ${cacheMisses} 回の音声合成が発生しました`);
-    }
+    const recording = await withCachedSpeech(page, async () => {
+      const recording = await Promise.race([frameFailure, record()]).finally(
+        () => session.off("Page.screencastFrame", saveFrame),
+      );
+      await Promise.all(acknowledgements);
+      return recording;
+    });
 
     const { start, end, cursorMoves, playbacks } = recording;
     const timeline = screenTimeline(frames, cursorMoves, start, end);
@@ -839,8 +860,9 @@ async function recordChromiumScreen(
   demo: Demo,
   page: Page,
   directory: string,
+  name: string,
   rehearsal: Speech[],
-): Promise<void> {
+): Promise<Omit<ScreenCapture, "frames">> {
   const session = await page.context().newCDPSession(page);
   try {
     const { product } = await session.send("Browser.getVersion");
@@ -851,43 +873,49 @@ async function recordChromiumScreen(
       maxHeight: movieSize.height,
       frameRate: fps,
     };
-    const startedAt = Date.now() / 1000;
-    const { stream } = z
-      .object({ stream: z.string().min(1) })
-      .parse(await session.send("Page.startScreenRecording", settings));
-    try {
-      await page.waitForTimeout(350);
-      const { playbacks, cursorMoves } = await demo.act(rehearsal);
-      const actions = {
-        product,
-        settings,
-        viewport,
-        startedAt,
-        endedAt: Date.now() / 1000,
-        playbacks: playbacks.map(({ label, clickedAt, endedAt, ending }) => ({
-          label,
-          clickedAt,
-          endedAt,
-          ending,
-        })),
-        cursorMoves,
-      };
-      writeFileSync(
-        join(directory, "actions.json"),
-        JSON.stringify(actions, null, 2),
-      );
-    } finally {
-      // 停止時に確定する末尾の断片も回収する。
-      await session
-        .send("Page.stopScreenRecording", undefined, { timeout: 60_000 })
-        .finally(() =>
-          saveChromiumRecording(
-            session,
-            stream,
-            join(directory, "landing.mp4"),
-          ),
-        );
-    }
+    const { start, end, playbacks, cursorMoves } = await withCachedSpeech(
+      page,
+      async () => {
+        const start = await readRecordingTime(page);
+        const { stream } = z
+          .object({ stream: z.string().min(1) })
+          .parse(await session.send("Page.startScreenRecording", settings));
+        try {
+          await page.waitForTimeout(350);
+          const { playbacks, cursorMoves } = await demo.act(rehearsal);
+          const end = await readRecordingTime(page);
+          const actions = {
+            product,
+            settings,
+            viewport,
+            startedAt: start.wallTime,
+            endedAt: end.wallTime,
+            playbacks: playbacks.map(({ clip, ...playback }) => ({
+              ...playback,
+              speechTiming: speechTiming(clip, 0),
+            })),
+            cursorMoves,
+          };
+          writeFileSync(
+            join(directory, "actions.json"),
+            JSON.stringify(actions, null, 2),
+          );
+          return { start, end, playbacks, cursorMoves };
+        } finally {
+          // 停止時に確定する末尾の断片も回収する。
+          await session
+            .send("Page.stopScreenRecording", undefined, { timeout: 60_000 })
+            .finally(() =>
+              saveChromiumRecording(session, stream, join(directory, name)),
+            );
+        }
+      },
+    );
+    verifyRecordingClock(start, end);
+    return {
+      playbacks,
+      cursorMoves: cursorMoveFrames(cursorMoves, start.wallTime),
+    };
   } finally {
     await session.detach();
   }
@@ -933,10 +961,30 @@ function screenTimeline(
   start: RecordingTime,
   end: RecordingTime,
 ): Pick<ScreenCapture, "frames" | "cursorMoves"> {
-  if (frames.length === 0) {
-    throw new RecordingTimingError("録画フレームがありません");
+  verifyRecordingClock(start, end);
+  verifyFrameTimes(frames.map(({ time }) => time));
+
+  const count = recordingFrameAt(end.wallTime, start.wallTime);
+  const timeline: string[] = [];
+  let latest = 0;
+  for (let index = 0; index < count; index++) {
+    // fps フィルターと同じ丸め方で、次の描画までは直前の画面を保持する。
+    while (
+      latest + 1 < frames.length &&
+      recordingFrameAt(frames[latest + 1].time, start.wallTime) <= index
+    ) {
+      latest++;
+    }
+    timeline.push(frames[latest].name);
   }
 
+  return {
+    frames: timeline,
+    cursorMoves: cursorMoveFrames(cursorMoves, start.wallTime),
+  };
+}
+
+function verifyRecordingClock(start: RecordingTime, end: RecordingTime): void {
   const duration = end.wallTime - start.wallTime;
   const clockDifference = duration - (end.elapsed - start.elapsed);
   if (Math.abs(clockDifference) > 0.1) {
@@ -944,39 +992,34 @@ function screenTimeline(
       `録画中に時計が ${clockDifference.toFixed(3)} 秒ずれました`,
     );
   }
-  if (
-    frames.some(({ time }, index) => index > 0 && time < frames[index - 1].time)
-  ) {
+}
+
+/** 録画フレームが存在し、表示時刻が逆行していないことを検証する。 */
+export function verifyFrameTimes(times: number[]): void {
+  if (times.length === 0) {
+    throw new RecordingTimingError("録画フレームがありません");
+  }
+  if (times.some((time, index) => index > 0 && time < times[index - 1])) {
     throw new RecordingTimingError("録画フレームの時刻が逆行しました");
   }
+}
 
-  const frameAt = (time: number): number =>
-    Math.round((time - start.wallTime) * fps);
-  const count = frameAt(end.wallTime);
-  const timeline: string[] = [];
-  let latest = 0;
-  for (let index = 0; index < count; index++) {
-    // fps フィルターと同じ丸め方で、次の描画までは直前の画面を保持する。
-    while (
-      latest + 1 < frames.length &&
-      frameAt(frames[latest + 1].time) <= index
-    ) {
-      latest++;
-    }
-    timeline.push(frames[latest].name);
-  }
+function recordingFrameAt(time: number, startTime: number): number {
+  return Math.round((time - startTime) * fps);
+}
 
+function cursorMoveFrames(
+  cursorMoves: CursorMove[],
+  startTime: number,
+): ScreenCapture["cursorMoves"] {
   const relativePoint = ({ x, y }: Point): Point => ({
     x: x / viewport.width,
     y: y / viewport.height,
   });
-  return {
-    frames: timeline,
-    cursorMoves: cursorMoves.map(({ from, to, startedAt, arrivedAt }) => ({
-      from: relativePoint(from),
-      to: relativePoint(to),
-      firstFrame: frameAt(startedAt),
-      lastFrame: frameAt(arrivedAt) + 1,
-    })),
-  };
+  return cursorMoves.map(({ from, to, startedAt, arrivedAt }) => ({
+    from: relativePoint(from),
+    to: relativePoint(to),
+    firstFrame: recordingFrameAt(startedAt, startTime),
+    lastFrame: recordingFrameAt(arrivedAt, startTime) + 1,
+  }));
 }

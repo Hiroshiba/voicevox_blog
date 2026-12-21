@@ -36,6 +36,9 @@ const pcmPacket = z.object({
   data: z.instanceof(Uint8Array),
 });
 
+/** 録画から検出した発声のタイミング異常。 */
+export class AudioTimingError extends Error {}
+
 /** 句の開始時刻と「ダウンロード」の「ロー」の開始時刻を音声クエリから求める。 */
 export function phraseTimes(input: unknown): {
   offsets: number[];
@@ -147,15 +150,28 @@ export function mixSpeech(
   return mix;
 }
 
-/** AAC の発声回数と再生開始からの間隔を検証する。 */
-export function verifyAudio(movie: string, starts: number[]): void {
+/** MP4 の音声から発声開始時刻を検出する。 */
+export function readSpeechStarts(
+  movie: string,
+  source: "mixed" | "chromium",
+): number[] {
   const pcm = execFileSync(
     "ffmpeg",
     [
       "-v",
       "error",
+      ...(source === "chromium" ? ["-xerror", "-copyts"] : []),
       "-i",
       movie,
+      ...(source === "chromium"
+        ? [
+            "-map",
+            "0:a:0",
+            "-af",
+            // Opus の先頭で除かれるサンプル分も MP4 の時刻どおりに数える。
+            "aresample=async=1:first_pts=0",
+          ]
+        : []),
       "-ac",
       "2",
       "-ar",
@@ -166,16 +182,20 @@ export function verifyAudio(movie: string, starts: number[]): void {
     ],
     { maxBuffer: 16 * 1024 * 1024 },
   );
-  const spoken = speechStarts(pcm);
+  return speechStarts(pcm);
+}
+
+/** 発声回数と映像の再生開始からの間隔を検証する。 */
+export function verifyAudio(spoken: number[], starts: number[]): void {
   if (spoken.length !== starts.length) {
-    throw new Error(
+    throw new AudioTimingError(
       `音声で ${starts.length} 回の発声を特定できませんでした。検出回数 ${spoken.length}`,
     );
   }
   const delays = spoken.map((start, index) => start - starts[index]);
   const intervals = delays.map((delay) => delay.toFixed(3)).join(", ");
   if (delays.some((delay) => Math.abs(delay - speechDelay) > 0.035)) {
-    throw new Error(
+    throw new AudioTimingError(
       `発声が映像の再生開始と同期していません。差 ${intervals} 秒`,
     );
   }
